@@ -134,3 +134,14 @@ def test_model_info_hash(tmp_path):
     info = det.model_info()
     assert info["plik"] == "m.pt" and info["wersja"] == "v7"
     assert info["sha256"] == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+
+def test_load_detector_resolves_model_path_against_base_dir(tmp_path):
+    from paintdefect.config import AppConfig
+    from paintdefect.inference.detector import load_detector
+
+    cfg = AppConfig(base_dir=str(tmp_path))
+    cfg.model.path = "weights/brak.engine"
+    with pytest.raises(FileNotFoundError) as e:
+        load_detector(cfg)  # bez pliku: czytelny błąd zamiast próby pobrania wag przez Ultralytics
+    assert str(tmp_path / "weights" / "brak.engine") in str(e.value)

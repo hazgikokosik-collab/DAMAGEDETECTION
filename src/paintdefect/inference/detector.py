@@ -17,7 +17,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence
 
 import numpy as np
 
@@ -25,6 +25,9 @@ from .. import DEFECT_CLASS_NAME
 from ..data.remap import normalize_name
 from . import tiling
 from .tiling import RawDetection
+
+if TYPE_CHECKING:  # config importuje TilingParams z tego modułu
+    from ..config import AppConfig
 
 log = logging.getLogger(__name__)
 
@@ -165,20 +168,6 @@ class Detector:
         # Jedna detekcja naraz: Podgląd (blocking=False) pomija klatkę, gdy GPU zajmuje Ocena.
         self._gpu_lock = threading.Lock()
 
-    @classmethod
-    def from_config(cls, model_cfg, tiling_params: Optional[TilingParams] = None) -> Detector:
-        backend = UltralyticsBackend(model_cfg.path, device=model_cfg.device, half=model_cfg.half)
-        return cls(
-            backend,
-            imgsz=model_cfg.imgsz,
-            conf_threshold=model_cfg.conf_threshold,
-            iou=model_cfg.iou,
-            defect_classes=model_cfg.defect_classes,
-            tiling_params=tiling_params,
-            model_path=model_cfg.path,
-            model_version=model_cfg.version,
-        )
-
     def model_info(self) -> dict:
         return {
             "plik": Path(self.model_path).name if self.model_path else "",
@@ -242,6 +231,33 @@ class Detector:
                     cut = tiling.cut_sides(box, tile, w, h, p.edge_margin)
                     dets.append(RawDetection(*box, conf=float(r[4]), cls=int(r[5]), source="tile", cut=cut))
         return dets
+
+
+def load_detector(cfg: AppConfig, warmup: bool = False) -> Detector:
+    """Detektor z konfiguracji aplikacji - jedyne miejsce, gdzie ``model.*`` i ``tiling.*`` zamieniają się
+    w ``Detector`` (aplikacja, ewaluacja).
+
+    Ścieżka modelu względna jest liczona od ``cfg.base_dir``; brak pliku -> ``FileNotFoundError`` (zamiast
+    próby pobrania wag przez Ultralytics). ``warmup=True`` - jeden przebieg na pustym obrazie (pierwsza
+    Ocena nie płaci za inicjalizację silnika).
+    """
+    mc = cfg.model
+    path = cfg.resolve(mc.path)
+    if not path.exists():
+        raise FileNotFoundError(f"brak pliku {path}")
+    det = Detector(
+        UltralyticsBackend(str(path), device=mc.device, half=mc.half),
+        imgsz=mc.imgsz,
+        conf_threshold=mc.conf_threshold,
+        iou=mc.iou,
+        defect_classes=mc.defect_classes,
+        tiling_params=cfg.tiling,
+        model_path=str(path),
+        model_version=mc.version,
+    )
+    if warmup:
+        det.backend.warmup(mc.imgsz)
+    return det
 
 
 class Candidates:

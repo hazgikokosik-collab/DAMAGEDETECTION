@@ -100,3 +100,8 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
     pomniejszenie, JPEG i licznik FPS (zegar wstrzykiwany). Wątek w `app/server.py` tylko pobiera klatki
     i publikuje wynik. Stany Podglądu (brak modelu, wyłączona detekcja, Ocena w toku, błąd detektora)
     są testowane bez serwera i bez wątków.
+20. **Budowanie detektora z konfiguracji w jednym miejscu** (`inference.detector.load_detector`, przegląd
+    architektury - kandydat E): ścieżka modelu względem `base_dir`, sprawdzenie istnienia pliku, backend
+    Ultralytics, kafelkowanie i opcjonalny warmup. Używają go aplikacja i `scripts/evaluate.py` (ta podaje
+    swoje opcje jako nadpisania configu). Zmiana zachowania: `evaluate.py` z nieistniejącym `--model` kończy
+    się `FileNotFoundError` zamiast próby pobrania wag przez Ultralytics.

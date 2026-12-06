@@ -24,7 +24,7 @@ import _bootstrap  # noqa: F401
 from _bootstrap import REPO_ROOT
 from paintdefect.config import load_app_config
 from paintdefect.evaluation import evaluate, load_split, per_image_report, save_report
-from paintdefect.inference.detector import Detector
+from paintdefect.inference.detector import load_detector
 from paintdefect.metrics import Metrics, default_thresholds, format_table
 
 
@@ -48,16 +48,16 @@ def main() -> None:
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
-    cfg = load_app_config(a.app_config)
-    mc = cfg.model
-    mc.path = str(a.model)
+    overrides = {"model.path": str(a.model.resolve())}
     if a.imgsz:
-        mc.imgsz = a.imgsz
+        overrides["model.imgsz"] = a.imgsz
     if a.device is not None:
-        mc.device = a.device
+        overrides["model.device"] = a.device
     if a.defect_classes:
-        mc.defect_classes = a.defect_classes
-    det = Detector.from_config(mc, cfg.tiling)
+        overrides["model.defect_classes"] = a.defect_classes
+    cfg = load_app_config(a.app_config, overrides)
+    mc = cfg.model
+    det = load_detector(cfg)
     items = load_split(a.data, a.split)
     print(f"Obrazy: {len(items)}, wady (GT): {sum(len(i.gt) for i in items)}, tryb: {a.mode}, imgsz: {mc.imgsz}")
     rep = evaluate(det, items, a.mode, default_thresholds(), a.iou, a.target_recall, a.conf_floor)

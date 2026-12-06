@@ -28,7 +28,7 @@ import numpy as np
 from .. import __version__
 from ..camera import Camera, make_source
 from ..config import AppConfig
-from ..inference.detector import Detector
+from ..inference.detector import Detector, load_detector
 from ..inspection import InspectionUnavailable, Inspector, InvalidInspection
 from ..live import LivePreview, idle_status
 from ..storage import ResultStore
@@ -155,13 +155,8 @@ def create_app(cfg: AppConfig, detector: Optional[Detector] = None, camera: Opti
 
     detector_error: Optional[str] = None
     if detector is None and load_model:
-        model_path = cfg.resolve(cfg.model.path)
         try:
-            if not model_path.exists():
-                raise FileNotFoundError(f"brak pliku {model_path}")
-            cfg.model.path = str(model_path)
-            detector = Detector.from_config(cfg.model, cfg.tiling)
-            detector.backend.warmup(cfg.model.imgsz)
+            detector = load_detector(cfg, warmup=True)
         except Exception as e:  # noqa: BLE001 - aplikacja startuje także bez modelu (podgląd, komunikat)
             log.error("Nie udało się załadować modelu: %s", e)
             detector, detector_error = None, str(e)
