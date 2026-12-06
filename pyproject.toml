@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "paintdefect"
+version = "0.1.0"
+description = "Wykrywanie wad lakieru na stanowisku kontroli jakości (YOLO + Jetson)"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "Wewnętrzny projekt studencki" }
+dependencies = [
+    "numpy",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+app = ["fastapi>=0.95", "uvicorn>=0.20", "python-multipart"]
+train = ["ultralytics>=8.3", "roboflow"]
+dev = ["pytest>=7", "httpx", "ruff", "opencv-python-headless", "fastapi>=0.95", "uvicorn>=0.20", "python-multipart"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+paintdefect = ["app/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py38"
+src = ["src", "scripts", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "UP006",  # list[...] zamiast List[...] - w FastAPI/pydantic potrzebne typing.List dla Pythona 3.8
+    "UP007",
+    "UP035",
+    "UP045",
+    "B008",   # FastAPI: File(...)/Form(...) w argumentach domyślnych
+]

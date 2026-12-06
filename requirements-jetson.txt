@@ -1,0 +1,17 @@
+# Jetson (JetPack 5.x -> Python 3.8, JetPack 6.x -> Python 3.10).
+#
+# NIE instaluj tu z pip:
+#   * torch / torchvision  -> koła (wheels) od NVIDIA dla Twojej wersji JetPack
+#     (https://docs.nvidia.com/deeplearning/frameworks/install-pytorch-jetson-platform/index.html
+#      albo gotowy obraz Docker Ultralytics dla Jetsona: https://docs.ultralytics.com/guides/nvidia-jetson/)
+#   * opencv-python        -> używamy OpenCV z JetPacka (python3-opencv), bo ma GStreamer potrzebny
+#                             do kamery CSI. Pip-owy opencv-python NIE ma GStreamera i przesłania systemowy!
+#   * tensorrt             -> jest w JetPacku (python3-libnvinfer)
+#
+# Kolejność: patrz docs/jetson.md
+ultralytics>=8.3
+numpy
+pyyaml
+fastapi>=0.95
+uvicorn>=0.20
+python-multipart
