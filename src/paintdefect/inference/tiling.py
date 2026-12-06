@@ -20,7 +20,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from ..boxes import ios_matrix, nms
+from ..boxes import nms
 
 SIDES = ("left", "top", "right", "bottom")
 OPPOSITE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
@@ -93,6 +93,16 @@ def _intersects(a: RawDetection, b: RawDetection, tol: float) -> bool:
     return (min(a.x2, b.x2) - max(a.x1, b.x1) > -tol) and (min(a.y2, b.y2) - max(a.y1, b.y1) > -tol)
 
 
+def _ios(a: RawDetection, b: RawDetection) -> float:
+    """Przecięcie / pole mniejszej ramki - wersja skalarna (szybsza niż numpy dla pojedynczej pary)."""
+    iw = min(a.x2, b.x2) - max(a.x1, b.x1)
+    ih = min(a.y2, b.y2) - max(a.y1, b.y1)
+    if iw <= 0 or ih <= 0:
+        return 0.0
+    smaller = min((a.x2 - a.x1) * (a.y2 - a.y1), (b.x2 - b.x1) * (b.y2 - b.y1))
+    return iw * ih / smaller if smaller > 0 else 0.0
+
+
 def _seam_match(a: RawDetection, b: RawDetection, tol: float) -> bool:
     """a ucięta np. z prawej na krawędzi X_a, b ucięta z lewej na krawędzi X_b < X_a, i się przecinają."""
     if not _intersects(a, b, tol):
@@ -149,8 +159,7 @@ def merge_detections(
             j = i + 1
             while j < len(cur):
                 a, b = cur[i], cur[j]
-                ios = float(ios_matrix([a.box], [b.box])[0, 0])
-                if ios >= fuse_ios or _seam_match(a, b, seam_tol):
+                if _intersects(a, b, seam_tol) and (_ios(a, b) >= fuse_ios or _seam_match(a, b, seam_tol)):
                     cur[i] = _union(a, b)
                     del cur[j]
                     changed = True
