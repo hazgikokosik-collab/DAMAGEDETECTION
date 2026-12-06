@@ -7,7 +7,7 @@ Pojęcia używane w kodzie, dokumentacji i rozmowach o architekturze. Nazwy modu
 | **Wada** | Jedyna klasa modelu: wada powłoki lakierniczej (rysa, zaciek, wgniecenie, ...). Woda, kurz leżący na powierzchni, odciski palców, smugi i odbicia NIE są wadą. | `DEFECT_CLASS_NAME = "wada"` |
 | **Część** | Fizyczny element oceniany na stanowisku, identyfikowany przez **ID części** wpisane przez operatora. Na zbiorach własnych: jednostka podziału train/valid/test. | `part_id`, `split_by_part` |
 | **Ocena** | Wiążące sprawdzenie jednego zdjęcia części: detekcja w trybie kafelkowym z **Progiem** z konfiguracji, decyzja wada/brak wady, zapis (oryginał, obraz z ramkami, JSON, wiersz CSV). Powstaje z „Zatrzymaj i oceń” (źródło `kamera`) albo z wgranego zdjęcia (źródło `wgrane`). Jedna naraz. | `inspection.Inspector.inspect` |
-| **Podgląd** | Orientacyjna detekcja na żywo (~10 FPS) na pomniejszonej klatce. Nie jest zapisywany i nie jest wiążący; ustępuje GPU, gdy trwa Ocena. | `app/server.py` (`_live_loop`) |
+| **Podgląd** | Orientacyjna detekcja na żywo (~10 FPS) na pomniejszonej klatce. Nie jest zapisywany i nie jest wiążący; ustępuje GPU, gdy trwa Ocena. | `live.LivePreview.render` (pętla wątku: `app/server.py`) |
 | **Decyzja** | `wada`, gdy Ocena ma ≥ 1 wykrycie powyżej Progu, inaczej `brak_wady`. | `InspectionRecord.is_defect` |
 | **Próg** | Stały, niski próg pewności z `configs/app.yaml`, ustalany przeglądem progów (recall wad ≥ 95 %). Operator go nie zmienia. | `model.conf_threshold` |
 | **Kafelek** | Fragment obrazu w pełnej rozdzielczości (domyślnie 1280 px, 20 % zakładki) - ta sama siatka przy Ocenie i w kafelkowanym zbiorze treningowym. | `inference/tiling.py`, `data/tiles.py` |

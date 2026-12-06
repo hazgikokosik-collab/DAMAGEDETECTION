@@ -95,3 +95,8 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
     progu ≥ floor. `detect()` to `candidates(...).at(conf_threshold)`, więc aplikacja i ewaluacja (przegląd
     progów) idą tą samą ścieżką. Surowe wykrycia, ramki ucięte na Szwach i blokada GPU są prywatne; nieznany
     tryb i próg poniżej floor dają `ValueError`. Wyniki ewaluacji na danych z paczki identyczne jak przed zmianą.
+19. **Podgląd jako krok bez wątku** (`src/paintdefect/live.py`, przegląd architektury - kandydat D):
+    `LivePreview.render(klatka) -> (jpeg, stan)` zawiera detekcję szybką bez czekania na GPU, banery,
+    pomniejszenie, JPEG i licznik FPS (zegar wstrzykiwany). Wątek w `app/server.py` tylko pobiera klatki
+    i publikuje wynik. Stany Podglądu (brak modelu, wyłączona detekcja, Ocena w toku, błąd detektora)
+    są testowane bez serwera i bez wątków.

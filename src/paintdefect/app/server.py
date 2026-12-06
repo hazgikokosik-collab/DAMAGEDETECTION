@@ -3,7 +3,8 @@
 Działa na Jetsonie, obsługiwana z monitora podłączonego do Jetsona (przeglądarka -> http://127.0.0.1:8000).
 
 Funkcje:
-* podgląd na żywo (MJPEG) z ramkami i wskaźnikiem "wada / brak wady" (klatki NIE są zapisywane),
+* podgląd na żywo (MJPEG) z ramkami i wskaźnikiem "wada / brak wady" (krok klatki: ``paintdefect.live``;
+  klatki NIE są zapisywane),
 * pole ID części i przycisk "Zatrzymaj i oceń" (sama Ocena: ``paintdefect.inspection``; tu tylko adapter HTTP),
 * wgrywanie zdjęcia (ta sama ścieżka co "Zatrzymaj i oceń"),
 * panel wyniku i lista ostatnich ocen.
@@ -20,16 +21,16 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import List, Optional
+from typing import Optional
 
 import numpy as np
 
 from .. import __version__
 from ..camera import Camera, make_source
 from ..config import AppConfig
-from ..drawing import draw_detections, encode_jpeg
-from ..inference.detector import Detection, Detector, resize_long_side
+from ..inference.detector import Detector
 from ..inspection import InspectionUnavailable, Inspector, InvalidInspection
+from ..live import LivePreview, idle_status
 from ..storage import ResultStore
 
 log = logging.getLogger(__name__)
@@ -48,67 +49,31 @@ class AppState:
         self.jpeg_cond = threading.Condition()
         self.latest_jpeg: Optional[bytes] = None
         self.jpeg_id = 0
-        self.live = {"stan": "start", "wada": False, "liczba": 0, "fps": 0.0, "czas": 0.0}
+        self.preview = LivePreview(self.detector, cfg.live, busy=lambda: inspector.busy)
+        self.live = idle_status("start")
         self.thread: Optional[threading.Thread] = None
 
     # ----------------------------------------------------------------------------- pętla podglądu
     def start_live(self) -> None:
         if not self.camera.available:
-            self.live["stan"] = "brak_kamery"
+            self.live = idle_status("brak_kamery")
             return
         self.thread = threading.Thread(target=self._live_loop, name="live-preview", daemon=True)
         self.thread.start()
 
     def _live_loop(self) -> None:
-        lc = self.cfg.live
-        period = 1.0 / max(0.1, float(lc.target_fps))
+        """Cienka pętla wątku: klatka z kamery -> ``LivePreview.render`` -> publikacja."""
+        period = 1.0 / max(0.1, float(self.cfg.live.target_fps))
         last_id = -1
-        fps = 0.0
-        last_t = time.monotonic()
         while not self.stop.is_set():
             t0 = time.monotonic()
             frame, fid, _ = self.camera.wait_new(last_id, timeout=0.5)
             if frame is None or fid == last_id:
                 if self.camera.error:
-                    self.live["stan"] = "blad_kamery"
+                    self.live = idle_status("blad_kamery")
                 continue
             last_id = fid
-            dets: Optional[List[Detection]] = None
-            stan = "podglad"
-            if self.detector is None:
-                stan = "brak_modelu"
-            elif not lc.enabled:
-                stan = "podglad_bez_detekcji"
-            elif self.inspector.busy:
-                stan = "ocena_w_toku"
-            else:
-                try:
-                    dets = self.detector.detect(frame, mode="fast", blocking=False)
-                except Exception as e:  # noqa: BLE001 - podgląd nie może zatrzymać aplikacji
-                    log.exception("Błąd detekcji w podglądzie")
-                    stan = f"blad_detekcji: {e}"
-                if dets is None and stan == "podglad":
-                    stan = "ocena_w_toku"
-            small, scale = resize_long_side(frame, int(lc.stream_max_width))
-            if dets is not None:
-                scaled = [Detection(d.x1 / scale, d.y1 / scale, d.x2 / scale, d.y2 / scale, d.conf) for d in dets]
-                img = draw_detections(small, scaled, copy=small is frame)
-            else:
-                banner = {"ocena_w_toku": "OCENA W TOKU...", "brak_modelu": "BRAK MODELU - tylko podglad"}.get(stan)
-                img = draw_detections(small, [], banner=banner, copy=small is frame) if banner else small
-            jpeg = encode_jpeg(img, lc.jpeg_quality)
-            now = time.monotonic()
-            dt = now - last_t
-            last_t = now
-            if dt > 0:
-                fps = 0.8 * fps + 0.2 * (1.0 / dt) if fps else 1.0 / dt
-            self.live = {
-                "stan": stan,
-                "wada": bool(dets),
-                "liczba": len(dets) if dets is not None else 0,
-                "fps": round(fps, 1),
-                "czas": time.time(),
-            }
+            jpeg, self.live = self.preview.render(frame)
             with self.jpeg_cond:
                 self.latest_jpeg = jpeg
                 self.jpeg_id += 1
