@@ -79,3 +79,8 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
 14. **Układ repozytorium** jak w propozycji; dodatkowo `src/paintdefect/evaluation.py` i `training.py`
     (logika testowalna bez GPU), `drawing.py` oraz `docs/jetson.md` (instalacja na Jetsonie).
 15. **Lint**: ruff, długość linii 120 (polskie komentarze i komunikaty są dłuższe).
+16. **Ocena jako osobny moduł** (`src/paintdefect/inspection.py`, przegląd architektury): reguły ID części,
+    serializacja (jedna Ocena naraz + flaga `busy` dla Podglądu), detekcja kafelkowa, decyzja i zapis są
+    w `Inspector.inspect`. Aplikacja webowa jest tylko adapterem (błędy → kody HTTP). Dzięki temu Ocenę
+    można testować i wywoływać (np. przyszły skrypt oceny folderu zdjęć) bez FastAPI i kamery.
+    Pojęcia domeny: `CONTEXT.md`.

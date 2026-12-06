@@ -9,7 +9,7 @@ woda, kurz leżący na powierzchni, odciski palców, smugi i odbicia **nie** są
 * aplikacja operatora: lokalna strona WWW (FastAPI) - podgląd na żywo, „Zatrzymaj i oceń”, wgrywanie zdjęć,
   zapis wyników.
 
-Decyzje projektowe: [`docs/decyzje.md`](docs/decyzje.md) · zasady oznaczania w CVAT:
+Słownik domeny: [`CONTEXT.md`](CONTEXT.md) · decyzje projektowe: [`docs/decyzje.md`](docs/decyzje.md) · zasady oznaczania w CVAT:
 [`docs/zasady-oznaczania.md`](docs/zasady-oznaczania.md) · plan etapów: [`docs/plan-etapow.md`](docs/plan-etapow.md) ·
 instalacja na Jetsonie: [`docs/jetson.md`](docs/jetson.md).
 
@@ -40,10 +40,11 @@ src/paintdefect/
   inference/detector.py     detektor YOLO (tryby fast / tiled)
   inference/tiling.py       siatka kafelków, scalanie wykryć
   camera.py                 źródła obrazu csi / usb / video / none + wątek kamery
+  inspection.py             Ocena: reguły ID części, detekcja kafelkowa, decyzja, zapis
   storage.py                zapis wyników (obrazy, JSON, CSV)
   metrics.py, evaluation.py metryki Q24 i przegląd progów
   training.py               łączenie zbiorów, parametry treningu
-  app/server.py, app/static aplikacja operatora (FastAPI + HTML/CSS/JS)
+  app/server.py, app/static aplikacja operatora (FastAPI + HTML/CSS/JS) - adapter HTTP
 scripts/
   prepare_roboflow.py       eksport Roboflow -> zbiór 'wada'
   make_tiles.py             zbiór z kafelków
