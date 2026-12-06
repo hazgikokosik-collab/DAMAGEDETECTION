@@ -84,3 +84,9 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
     w `Inspector.inspect`. Aplikacja webowa jest tylko adapterem (błędy → kody HTTP). Dzięki temu Ocenę
     można testować i wywoływać (np. przyszły skrypt oceny folderu zdjęć) bez FastAPI i kamery.
     Pojęcia domeny: `CONTEXT.md`.
+17. **Zbiór YOLO jako jeden moduł** (`src/paintdefect/data/dataset.py`, przegląd architektury - kandydat B):
+    `YoloDataset(folder).samples(podzial)` i `DatasetWriter(folder, overwrite).add(...)/.finish(...)` ukrywają
+    układ folderów (podziały i alias `val`, eksport CVAT bez podziałów, `obj.names`, poligony, brak etykiet =
+    negatyw, strażnik `--overwrite`, `data.yaml`). Przygotowanie Roboflow, kafelki, podział wg części
+    i ewaluacja korzystają tylko z tych dwóch wejść. Wyniki skryptów na danych z paczki są bajt w bajt
+    identyczne jak przed zmianą.

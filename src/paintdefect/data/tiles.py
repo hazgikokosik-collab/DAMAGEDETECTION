@@ -26,8 +26,8 @@ from typing import List, Optional, Tuple
 import numpy as np
 
 from ..inference.tiling import tile_grid
-from . import yolo_io
 from .augment import recolor
+from .dataset import DatasetWriter, YoloDataset
 from .yolo_io import LabelBox
 
 log = logging.getLogger(__name__)
@@ -120,54 +120,35 @@ def make_tiled_dataset(src_dir: Path, out_dir: Path, params: Optional[TileParams
     import cv2
 
     p = params or TileParams()
-    src_dir, out_dir = Path(src_dir), Path(out_dir)
-    if out_dir.exists() and any(out_dir.iterdir()):
-        if not overwrite:
-            raise FileExistsError(f"Folder {out_dir} nie jest pusty (użyj --overwrite).")
-        import shutil
-
-        shutil.rmtree(out_dir)
-    names = yolo_io.read_names(src_dir)
+    src_dir = Path(src_dir)
+    source = YoloDataset(src_dir)
+    if not source.is_split:
+        raise FileNotFoundError(f"Brak folderów train|valid|test/images w {src_dir}")
+    writer = DatasetWriter(out_dir, overwrite, jpeg_quality=p.jpeg_quality)
     rng = random.Random(p.seed)
     stats: Counter = Counter()
-    found = yolo_io.find_splits(src_dir)
-    if not found:
-        raise FileNotFoundError(f"Brak folderów train|valid|test/images w {src_dir}")
-    q = [cv2.IMWRITE_JPEG_QUALITY, p.jpeg_quality]
-    for split, sdir in found.items():
-        out_img = out_dir / split / "images"
-        out_lab = out_dir / split / "labels"
-        for img_path in yolo_io.list_images(sdir / "images"):
-            boxes = yolo_io.read_labels(yolo_io.label_path_for(img_path))
-            if split not in splits:
-                yolo_io.copy_image(img_path, out_img / img_path.name)
-                yolo_io.write_labels(out_lab / (img_path.stem + ".txt"), boxes)
-                stats[f"{split}:kopie"] += 1
-                continue
-            img = cv2.imread(str(img_path))
-            if img is None:
-                log.warning("Nie mogę wczytać %s", img_path)
-                continue
-            variants = [("", img)]
-            for k in range(p.recolor_copies):
-                variants.append((f"__kolor{k}", recolor(img, rng)))
-            for vsuf, vimg in variants:
-                if p.include_full:
-                    name = img_path.stem + vsuf
-                    out_img.mkdir(parents=True, exist_ok=True)
-                    if vsuf:
-                        cv2.imwrite(str(out_img / (name + ".jpg")), vimg, q)
-                    else:
-                        yolo_io.copy_image(img_path, out_img / img_path.name)
-                    yolo_io.write_labels(out_lab / (name + ".txt"), boxes)
-                    stats[f"{split}:pelne_obrazy"] += 1
-                for suf, timg, labels in tile_image(vimg, boxes, p, rng, stats):
-                    name = img_path.stem + vsuf + suf
-                    out_img.mkdir(parents=True, exist_ok=True)
-                    cv2.imwrite(str(out_img / (name + ".jpg")), timg, q)
-                    yolo_io.write_labels(out_lab / (name + ".txt"), labels)
-                    stats[f"{split}:kafelki"] += 1
-    yolo_io.write_data_yaml(out_dir, names, extra_comment=(
+    for smp in source.samples():
+        split, boxes = smp.split, smp.boxes
+        if split not in splits:
+            writer.add(split, smp.name, smp.image, boxes)
+            stats[f"{split}:kopie"] += 1
+            continue
+        img = cv2.imread(str(smp.image))
+        if img is None:
+            log.warning("Nie mogę wczytać %s", smp.image)
+            continue
+        variants = [("", img)]
+        for k in range(p.recolor_copies):
+            variants.append((f"__kolor{k}", recolor(img, rng)))
+        for vsuf, vimg in variants:
+            if p.include_full:
+                # oryginał kopiowany bez ponownej kompresji, kopie kolorystyczne jako JPEG
+                writer.add(split, smp.name + vsuf, vimg if vsuf else smp.image, boxes)
+                stats[f"{split}:pelne_obrazy"] += 1
+            for suf, timg, labels in tile_image(vimg, boxes, p, rng, stats):
+                writer.add(split, smp.name + vsuf + suf, timg, labels)
+                stats[f"{split}:kafelki"] += 1
+    writer.finish(source.names, (
         f"Zbiór kafelkowy z {src_dir.name}: tile={p.tile_size}, overlap={p.overlap}, "
         f"pełne obrazy={p.include_full}, kopie kolorystyczne={p.recolor_copies}"))
     return stats

@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from . import yolo_io
+from .dataset import DatasetWriter, YoloDataset
 from .remap import ClassMapper
 
 DEFAULT_PART_REGEX = r"^(?P<part>[^_]+)_"
@@ -84,11 +84,6 @@ def assign_groups(groups: Dict[str, List[Path]], ratios: Tuple[float, float, flo
     return out
 
 
-def find_images_with_labels(src: Path) -> List[Path]:
-    imgs = yolo_io.list_images(src, recursive=True)
-    return [p for p in imgs if "__MACOSX" not in p.parts]
-
-
 def split_dataset(
     src_dir: Path,
     out_dir: Path,
@@ -100,39 +95,33 @@ def split_dataset(
     overwrite: bool = False,
 ) -> dict:
     """Dzieli zbiór wg części i zapisuje go w układzie Ultralytics. Zwraca raport (też ``split_report.json``)."""
-    src_dir, out_dir = Path(src_dir), Path(out_dir)
-    if out_dir.exists() and any(out_dir.iterdir()):
-        if not overwrite:
-            raise FileExistsError(f"Folder {out_dir} nie jest pusty (użyj --overwrite).")
-        import shutil
-
-        shutil.rmtree(out_dir)
-    names = yolo_io.read_names(src_dir)
+    src_dir = Path(src_dir)
+    source = YoloDataset(src_dir)
+    writer = DatasetWriter(out_dir, overwrite)
+    names = source.names
     mapper = mapper or ClassMapper(keep={"wada": "wada"}, drop=(), unknown="error")
     index_map = mapper.build_index_map(names)
-    images = find_images_with_labels(src_dir)
-    if not images:
+    by_image = {smp.image: smp for smp in source.samples()}
+    if not by_image:
         raise FileNotFoundError(f"Brak zdjęć w {src_dir}")
-    stems = Counter(p.stem for p in images)
+    stems = Counter(p.stem for p in by_image)
     dup = [s for s, n in stems.items() if n > 1]
     if dup:
         raise ValueError(f"Powtórzone nazwy plików (różne foldery): {dup[:5]} - nazwy muszą być unikalne.")
-    groups = group_images(images, part_regex, unmatched)
+    groups = group_images(sorted(by_image), part_regex, unmatched)
     assignment = assign_groups(groups, ratios, seed)
     stats: Counter = Counter()
     for part, imgs in groups.items():
         split = assignment[part]
         for img in imgs:
-            lab = yolo_io.label_path_for(img)
-            if not lab.exists():
+            smp = by_image[img]
+            if not smp.has_label_file:
                 stats["brak_pliku_etykiet(negatyw)"] += 1
-            boxes = mapper.remap(yolo_io.read_labels(lab), index_map, stats, names)
-            yolo_io.copy_image(img, out_dir / split / "images" / img.name)
-            yolo_io.write_labels(out_dir / split / "labels" / (img.stem + ".txt"), boxes)
+            boxes = mapper.remap(smp.boxes, index_map, stats, names)
+            writer.add(split, smp.name, smp.image, boxes)
             stats[f"obrazy:{split}"] += 1
             stats[f"ramki:{split}"] += len(boxes)
-    yolo_io.write_data_yaml(out_dir, mapper.target_names(),
-                            extra_comment=f"Podział wg części, wzorzec: {part_regex}, seed={seed}")
+    writer.finish(mapper.target_names(), f"Podział wg części, wzorzec: {part_regex}, seed={seed}")
     per_split: Dict[str, List[str]] = defaultdict(list)
     for part, s in sorted(assignment.items()):
         per_split[s].append(part)
@@ -144,5 +133,6 @@ def split_dataset(
         "czesci": {s: sorted(v) for s, v in per_split.items()},
         "statystyki": dict(sorted(stats.items())),
     }
-    (out_dir / "split_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    (writer.root / "split_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False),
+                                                   encoding="utf-8")
     return report

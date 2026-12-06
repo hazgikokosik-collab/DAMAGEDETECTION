@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -177,8 +176,3 @@ def write_data_yaml(dataset_dir: Path, names: List[str], splits=SPLITS, extra_co
     p = dataset_dir / "data.yaml"
     p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return p
-
-
-def copy_image(src: Path, dst: Path) -> None:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)

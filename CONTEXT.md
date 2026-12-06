@@ -13,4 +13,4 @@ Pojęcia używane w kodzie, dokumentacji i rozmowach o architekturze. Nazwy modu
 | **Kafelek** | Fragment obrazu w pełnej rozdzielczości (domyślnie 1280 px, 20 % zakładki) - ta sama siatka przy Ocenie i w kafelkowanym zbiorze treningowym. | `inference/tiling.py`, `data/tiles.py` |
 | **Szew** | Wewnętrzna krawędź Kafelka. Ramki ucięte na szwie są łączone, żeby jedna długa rysa dała jedną ramkę. | `cut_sides`, `merge_detections` |
 | **Trafienie** | Wada z GT jest trafiona, gdy jakaś przewidziana ramka ma z nią IoU ≥ 0,3. Podstawa **recall wad**. | `metrics.match_image` |
-| **Zbiór** | Dane w układzie YOLO (`train|valid|test/images|labels` + `data.yaml`) po przemapowaniu na klasę Wada. | `data/` |
+| **Zbiór** | Dane w układzie YOLO (`train|valid|test/images|labels` + `data.yaml`) po przemapowaniu na klasę Wada. | `data/dataset.py` (`YoloDataset`, `DatasetWriter`) |

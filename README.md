@@ -32,7 +32,8 @@ configs/train.yaml          konfiguracja treningu (model, imgsz, augmentacje)
 src/paintdefect/
   config.py                 wczytywanie configs/app.yaml
   boxes.py                  IoU, NMS, operacje na ramkach
-  data/yolo_io.py           odczyt/zapis YOLO, poligony -> ramki
+  data/dataset.py           Zbiór YOLO: odczyt (YoloDataset) i zapis (DatasetWriter) - układ folderów w jednym miejscu
+  data/yolo_io.py           format linii etykiet YOLO, poligony -> ramki, data.yaml
   data/remap.py             remap klas na 'wada', scalanie kopii, przygotowanie zbioru Roboflow
   data/tiles.py             kafelkowany zbiór treningowy
   data/augment.py           "przemalowanie" zdjęć na inny kolor lakieru

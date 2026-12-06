@@ -18,13 +18,14 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple, Union
 
 import numpy as np
 
 from .. import DEFECT_CLASS_NAME
 from ..boxes import iou_matrix
 from . import yolo_io
+from .dataset import DatasetWriter, YoloDataset
 from .yolo_io import LabelBox
 
 log = logging.getLogger(__name__)
@@ -193,27 +194,19 @@ def prepare_dataset(
 
     mapper = mapper or ClassMapper()
     src_dir = Path(src_dir)
-    out_dir = Path(out_dir)
-    if out_dir.exists() and any(out_dir.iterdir()):
-        if not overwrite:
-            raise FileExistsError(f"Folder wynikowy {out_dir} nie jest pusty (użyj --overwrite).")
-        import shutil
-
-        shutil.rmtree(out_dir)
-    names = yolo_io.read_names(src_dir)
-    index_map = mapper.build_index_map(names)
-    splits = yolo_io.find_splits(src_dir)
-    if not splits:
+    source = YoloDataset(src_dir)
+    if not source.is_split:
         raise FileNotFoundError(f"Brak folderów train|valid|test/images w {src_dir}")
+    names = source.names
+    index_map = mapper.build_index_map(names)
+    writer = DatasetWriter(out_dir, overwrite, jpeg_quality=97)
 
     stats: Counter = Counter()
     items: List[_Item] = []
-    for split, sdir in splits.items():
-        for img in yolo_io.list_images(sdir / "images"):
-            raw = yolo_io.read_labels(yolo_io.label_path_for(img))
-            boxes = mapper.remap(raw, index_map, stats, names)
-            items.append(_Item(split, img, boxes, yolo_io.roboflow_original_stem(img.stem)))
-            stats[f"obrazy_wejscie:{split}"] += 1
+    for smp in source.samples():
+        boxes = mapper.remap(smp.boxes, index_map, stats, names)
+        items.append(_Item(smp.split, smp.image, boxes, yolo_io.roboflow_original_stem(smp.name)))
+        stats[f"obrazy_wejscie:{smp.split}"] += 1
 
     # --- duplikaty / przeciek ---
     report_groups = {"przeniesione_grupy": 0, "scalone_kopie": 0}
@@ -249,8 +242,7 @@ def prepare_dataset(
 
     # --- zapis ---
     for it in final:
-        dst_img = out_dir / it.split / "images" / it.image.name
-        dst_img.parent.mkdir(parents=True, exist_ok=True)
+        image: Union[Path, np.ndarray] = it.image
         if restore_aspect:
             img = cv2.imread(str(it.image))
             if img is None:
@@ -258,21 +250,17 @@ def prepare_dataset(
                 continue
             h, w = img.shape[:2]
             new_w = int(round(h * restore_aspect))
-            img = cv2.resize(img, (new_w, h), interpolation=cv2.INTER_CUBIC if new_w > w else cv2.INTER_AREA)
-            cv2.imwrite(str(dst_img), img, [cv2.IMWRITE_JPEG_QUALITY, 97])
-        else:
-            yolo_io.copy_image(it.image, dst_img)
-        yolo_io.write_labels(out_dir / it.split / "labels" / (it.image.stem + ".txt"), it.boxes)
+            image = cv2.resize(img, (new_w, h), interpolation=cv2.INTER_CUBIC if new_w > w else cv2.INTER_AREA)
+        writer.add(it.split, it.image.stem, image, it.boxes)
         stats[f"obrazy_wyjscie:{it.split}"] += 1
         stats[f"ramki_wada:{it.split}"] += len(it.boxes)
         if not it.boxes:
             stats[f"negatywy:{it.split}"] += 1
 
     targets = mapper.target_names()
-    yolo_io.write_data_yaml(
-        out_dir,
+    writer.finish(
         targets,
-        extra_comment=(
+        (
             f"Przygotowane przez paintdefect z: {src_dir.name}\n"
             f"Mapowanie: {mapper.keep} ; usunięte ramki: {list(mapper.drop)}\n"
             "Źródło Roboflow Universe poli-h7nww/final-year-car-paint-defect (CC BY 4.0)"
@@ -289,7 +277,7 @@ def prepare_dataset(
         **report_groups,
         "statystyki": dict(sorted(stats.items())),
     }
-    (out_dir / "prepare_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    (writer.root / "prepare_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return report
 
 

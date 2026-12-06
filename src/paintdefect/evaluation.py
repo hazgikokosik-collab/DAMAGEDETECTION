@@ -15,7 +15,7 @@ from typing import List, Optional, Sequence
 
 import numpy as np
 
-from .data import yolo_io
+from .data.dataset import YoloDataset
 from .inference.detector import Detector
 from .inference.tiling import RawDetection
 from .metrics import Metrics, best_threshold, compute_metrics, default_thresholds
@@ -34,23 +34,16 @@ def load_split(dataset_dir: Path, split: str = "test") -> List[EvalItem]:
     """Wczytuje obrazy i ramki GT (wszystkie klasy traktowane jako wada - zbiór po remapie)."""
     import cv2
 
-    split_dir = Path(dataset_dir) / split / "images"
-    if not split_dir.is_dir() and split == "valid":
-        split_dir = Path(dataset_dir) / "val" / "images"
-    images = yolo_io.list_images(split_dir)
-    if not images:
-        raise FileNotFoundError(f"Brak zdjęć w {split_dir}")
     items = []
-    for p in images:
-        img = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
+    for smp in YoloDataset(dataset_dir).samples(split):
+        img = cv2.imread(str(smp.image), cv2.IMREAD_UNCHANGED)
         if img is None:
-            log.warning("Pomijam nieczytelny plik %s", p)
+            log.warning("Pomijam nieczytelny plik %s", smp.image)
             continue
         h, w = img.shape[:2]
-        boxes = yolo_io.read_labels(yolo_io.label_path_for(p))
-        gt = np.array([[b.xyxy_norm()[0] * w, b.xyxy_norm()[1] * h, b.xyxy_norm()[2] * w, b.xyxy_norm()[3] * h]
-                       for b in boxes], dtype=np.float64).reshape(-1, 4)
-        items.append(EvalItem(p, gt))
+        items.append(EvalItem(smp.image, smp.pixel_boxes(w, h)))
+    if not items:
+        raise FileNotFoundError(f"Brak zdjęć w podziale {split!r} zbioru {dataset_dir}")
     return items
 
 
