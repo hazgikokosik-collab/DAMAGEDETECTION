@@ -4,7 +4,7 @@ Działa na Jetsonie, obsługiwana z monitora podłączonego do Jetsona (przeglą
 
 Funkcje:
 * podgląd na żywo (MJPEG) z ramkami i wskaźnikiem "wada / brak wady" (klatki NIE są zapisywane),
-* pole ID części, przycisk "Zatrzymaj i oceń" (pełna rozdzielczość, kafelki - wynik wiążący i zapisany),
+* pole ID części i przycisk "Zatrzymaj i oceń" (sama Ocena: ``paintdefect.inspection``; tu tylko adapter HTTP),
 * wgrywanie zdjęcia (ta sama ścieżka co "Zatrzymaj i oceń"),
 * panel wyniku i lista ostatnich ocen.
 
@@ -29,7 +29,8 @@ from ..camera import Camera, make_source
 from ..config import AppConfig
 from ..drawing import draw_detections, encode_jpeg
 from ..inference.detector import Detection, Detector, resize_long_side
-from ..storage import InspectionRecord, ResultStore
+from ..inspection import InspectionUnavailable, Inspector, InvalidInspection
+from ..storage import ResultStore
 
 log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -37,15 +38,12 @@ BOUNDARY = "klatka"
 
 
 class AppState:
-    def __init__(self, cfg: AppConfig, detector: Optional[Detector], detector_error: Optional[str],
-                 camera: Camera, store: ResultStore):
+    def __init__(self, cfg: AppConfig, inspector: Inspector, camera: Camera):
         self.cfg = cfg
-        self.detector = detector
-        self.detector_error = detector_error
+        self.inspector = inspector
+        self.detector = inspector.detector
+        self.detector_error = inspector.detector_error
         self.camera = camera
-        self.store = store
-        self.eval_lock = threading.Lock()
-        self.evaluating = threading.Event()
         self.stop = threading.Event()
         self.jpeg_cond = threading.Condition()
         self.latest_jpeg: Optional[bytes] = None
@@ -81,7 +79,7 @@ class AppState:
                 stan = "brak_modelu"
             elif not lc.enabled:
                 stan = "podglad_bez_detekcji"
-            elif self.evaluating.is_set():
+            elif self.inspector.busy:
                 stan = "ocena_w_toku"
             else:
                 try:
@@ -135,34 +133,6 @@ class AppState:
             if max_frames and sent >= max_frames:
                 return
 
-    # ----------------------------------------------------------------------------- ocena (wiążąca)
-    def evaluate(self, img: np.ndarray, mode: str, source: str, part_id: str, upload_name: str = "") -> dict:
-        if self.detector is None:
-            raise RuntimeError(f"Model nie jest załadowany: {self.detector_error}")
-        with self.eval_lock:
-            self.evaluating.set()
-            try:
-                t0 = time.perf_counter()
-                dets = self.detector.detect(img, mode="tiled", blocking=True) or []
-                ms = (time.perf_counter() - t0) * 1000.0
-            finally:
-                self.evaluating.clear()
-            annotated = draw_detections(img, dets, decision=bool(dets))
-            h, w = img.shape[:2]
-            rec = InspectionRecord(
-                detections=[d.to_dict() for d in dets],
-                threshold=self.detector.conf_threshold,
-                mode=mode,
-                source=source,
-                part_id=part_id,
-                model=self.detector.model_info(),
-                width=w,
-                height=h,
-                inference_ms=ms,
-                upload_name=upload_name,
-            )
-            return self.store.save(img, annotated, rec)
-
     def status(self) -> dict:
         cam = self.camera.status()
         upload_only = not (self.camera.available and cam["dostepna"])
@@ -189,7 +159,7 @@ class AppState:
             },
             "wymagane_id_czesci": self.cfg.server.require_part_id,
             "podglad": self.live,
-            "ocena_w_toku": self.evaluating.is_set(),
+            "ocena_w_toku": self.inspector.busy,
         }
 
     def shutdown(self) -> None:
@@ -237,7 +207,8 @@ def create_app(cfg: AppConfig, detector: Optional[Detector] = None, camera: Opti
     if store is None:
         sc = cfg.storage
         store = ResultStore(cfg.resolve(sc.results_dir), sc.csv_name, sc.jpeg_quality, sc.original_format)
-    state = AppState(cfg, detector, detector_error, camera, store)
+    inspector = Inspector(detector, store, cfg.server.require_part_id, detector_error)
+    state = AppState(cfg, inspector, camera)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -254,13 +225,16 @@ def create_app(cfg: AppConfig, detector: Optional[Detector] = None, camera: Opti
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.mount("/wyniki", StaticFiles(directory=str(store.root)), name="wyniki")
 
-    def _part_id(part_id: Optional[str]) -> str:
-        pid = (part_id or "").strip()
-        if cfg.server.require_part_id and not pid:
-            raise HTTPException(400, "Wpisz ID części przed oceną.")
-        if len(pid) > 100:
-            raise HTTPException(400, "ID części jest za długie (maks. 100 znaków).")
-        return pid
+    def _inspect(image_or_loader, part_id: Optional[str], source: str, upload_name: str = "") -> dict:
+        """Adapter: błędy Oceny -> kody HTTP. ``image_or_loader`` jest wołane dopiero po sprawdzeniu ID."""
+        try:
+            pid = inspector.check_part_id(part_id)
+            image = image_or_loader()
+            return _with_urls(inspector.inspect(image, pid, source, upload_name))
+        except InvalidInspection as e:
+            raise HTTPException(400, str(e)) from e
+        except InspectionUnavailable as e:
+            raise HTTPException(503, str(e)) from e
 
     @app.get("/")
     def index():
@@ -284,32 +258,29 @@ def create_app(cfg: AppConfig, detector: Optional[Detector] = None, camera: Opti
 
     @app.post("/api/freeze")
     def api_freeze(part_id: Optional[str] = Form(None)):
-        pid = _part_id(part_id)
-        if not camera.available:
-            raise HTTPException(409, "Kamera niedostępna - użyj wgrywania zdjęcia.")
-        frame, fid, _ = camera.latest()
-        if frame is None:
-            raise HTTPException(409, "Brak klatki z kamery.")
-        try:
-            data = state.evaluate(frame.copy(), "zatrzymaj_i_ocen", "kamera", pid)
-        except RuntimeError as e:
-            raise HTTPException(503, str(e)) from e
-        return _with_urls(data)
+        def frozen_frame():
+            if not camera.available:
+                raise HTTPException(409, "Kamera niedostępna - użyj wgrywania zdjęcia.")
+            frame, _, _ = camera.latest()
+            if frame is None:
+                raise HTTPException(409, "Brak klatki z kamery.")
+            return frame.copy()
+
+        return _inspect(frozen_frame, part_id, "kamera")
 
     @app.post("/api/upload")
     def api_upload(file: UploadFile = File(...), part_id: Optional[str] = Form(None)):
-        pid = _part_id(part_id)
-        raw = file.file.read(cfg.server.max_upload_mb * 1024 * 1024 + 1)
-        if len(raw) > cfg.server.max_upload_mb * 1024 * 1024:
-            raise HTTPException(413, f"Plik większy niż {cfg.server.max_upload_mb} MB.")
-        img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-        if img is None:
-            raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF).")
-        try:
-            data = state.evaluate(img, "wgrane_zdjecie", "wgrane", pid, upload_name=file.filename or "")
-        except RuntimeError as e:
-            raise HTTPException(503, str(e)) from e
-        return _with_urls(data)
+        def decoded_upload():
+            limit = cfg.server.max_upload_mb * 1024 * 1024
+            raw = file.file.read(limit + 1)
+            if len(raw) > limit:
+                raise HTTPException(413, f"Plik większy niż {cfg.server.max_upload_mb} MB.")
+            img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+            if img is None:
+                raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF).")
+            return img
+
+        return _inspect(decoded_upload, part_id, "wgrane", file.filename or "")
 
     @app.get("/api/results")
     def api_results(limit: int = Query(20, ge=1, le=500)):

@@ -136,20 +136,32 @@ def test_app_without_model_still_starts(tmp_path):
         assert r.status_code == 503
 
 
-def test_live_loop_yields_during_evaluation(tmp_path):
+def test_live_loop_yields_during_inspection(tmp_path):
+    """Podgląd pomija detekcję, gdy trwa Ocena (blokujemy model tylko dla wątku Oceny)."""
+    import threading
+
+    gate = threading.Event()
+
+    def fn(img, imgsz):
+        from conftest import bright_boxes
+
+        if threading.current_thread().name != "live-preview":
+            gate.wait(5)
+        return bright_boxes(img)
+
     cfg = make_cfg(tmp_path, video_path=frames_dir(tmp_path))
-    det = make_detector(cfg)
+    det = Detector(FakeBackend(fn), imgsz=1280, conf_threshold=cfg.model.conf_threshold, tiling_params=cfg.tiling)
     cam = Camera(VideoSource(cfg.camera.video.path, fps=30), 2)
     app = create_app(cfg, detector=det, camera=cam)
-    state = app.state.app_state
     with TestClient(app) as c:
         wait_for(lambda: c.get("/api/live").json()["stan"] == "podglad")
-        state.evaluating.set()
-        det.gpu_lock.acquire()
+        t = threading.Thread(target=lambda: c.post("/api/freeze", data={"part_id": "P9"}))
+        t.start()
         try:
             wait_for(lambda: c.get("/api/live").json()["stan"] == "ocena_w_toku")
             assert c.get("/api/status").json()["ocena_w_toku"] is True
         finally:
-            det.gpu_lock.release()
-            state.evaluating.clear()
+            gate.set()
+            t.join(10)
         wait_for(lambda: c.get("/api/live").json()["stan"] == "podglad")
+        assert c.get("/api/results").json()[0]["id_czesci"] == "P9"
