@@ -1,0 +1,155 @@
+import time
+
+import numpy as np
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from conftest import FakeBackend, write_img  # noqa: E402
+from paintdefect.app.server import create_app  # noqa: E402
+from paintdefect.camera import Camera, VideoSource  # noqa: E402
+from paintdefect.config import load_app_config  # noqa: E402
+from paintdefect.inference.detector import Detector  # noqa: E402
+
+
+def frames_dir(tmp_path):
+    d = tmp_path / "frames"
+    for i in range(3):
+        img = np.zeros((1500, 2000, 3), np.uint8)
+        if i != 1:
+            img[600:640, 300:1700] = 255  # rysa
+        write_img(d / f"f{i}.png", img)
+    return d
+
+
+def make_cfg(tmp_path, source="video", video_path=None, require_part_id=True):
+    return load_app_config(overrides={
+        "camera.source": source,
+        "camera.video.path": str(video_path or tmp_path / "brak"),
+        "camera.video.fps": 30,
+        "camera.open_timeout_s": 2,
+        "storage.results_dir": str(tmp_path / "results"),
+        "live.target_fps": 30,
+        "server.require_part_id": require_part_id,
+    })
+
+
+def make_detector(cfg):
+    return Detector(FakeBackend(), imgsz=1280, conf_threshold=cfg.model.conf_threshold,
+                    tiling_params=cfg.tiling, model_path=None, model_version="test")
+
+
+def wait_for(fn, timeout=5.0):
+    t = time.time()
+    while time.time() - t < timeout:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.05)
+    raise AssertionError("timeout")
+
+
+def test_app_with_video_source_and_fake_model(tmp_path):
+    cfg = make_cfg(tmp_path, video_path=frames_dir(tmp_path))
+    app = create_app(cfg, detector=make_detector(cfg))
+    with TestClient(app) as c:
+        r = c.get("/")
+        assert r.status_code == 200 and "Zatrzymaj i oceń" in r.text
+        assert c.get("/static/app.js").status_code == 200
+        st = c.get("/api/status").json()
+        assert st["tylko_wgrywanie"] is False and st["kamera"]["zrodlo"] == "video"
+        assert st["prog"] == cfg.model.conf_threshold and st["model"]["wersja"] == "test"
+        live = wait_for(lambda: (lambda j: j if j["stan"] == "podglad" else None)(c.get("/api/live").json()))
+        assert "wada" in live and live["fps"] >= 0
+
+        with c.stream("GET", "/stream.mjpg?max_frames=2") as r:
+            assert r.status_code == 200
+            assert r.headers["content-type"].startswith("multipart/x-mixed-replace")
+            body = b"".join(r.iter_bytes())
+        assert body.count(b"--klatka") == 2 and b"\xff\xd8" in body
+
+        # Zatrzymaj i oceń - wymaga ID części
+        assert c.post("/api/freeze", data={"part_id": ""}).status_code == 400
+        r = c.post("/api/freeze", data={"part_id": "P001"})
+        assert r.status_code == 200, r.text
+        res = r.json()
+        assert res["tryb"] == "zatrzymaj_i_ocen" and res["id_czesci"] == "P001"
+        assert res["obraz"]["szerokosc"] == 2000 and res["decyzja"] in ("wada", "brak_wady")
+        assert c.get(res["url"]["ramki"]).status_code == 200
+        assert c.get(res["url"]["oryginal"]).status_code == 200
+
+        # wgrane zdjęcie z wadą -> ta sama ścieżka (kafelki) i jedna scalona ramka rysy
+        img = np.zeros((1500, 2000, 3), np.uint8)
+        img[600:640, 300:1700] = 255
+        import cv2
+
+        ok, buf = cv2.imencode(".png", img)
+        r = c.post("/api/upload", data={"part_id": "P002"}, files={"file": ("x.png", buf.tobytes(), "image/png")})
+        assert r.status_code == 200, r.text
+        up = r.json()
+        assert up["decyzja"] == "wada" and up["liczba_wad"] == 1 and up["tryb"] == "wgrane_zdjecie"
+        w = up["wykrycia"][0]
+        assert (w["x1"], w["y1"], w["x2"], w["y2"]) == pytest.approx((300, 600, 1700, 640), abs=1)
+        assert up["nazwa_wgranego_pliku"] == "x.png"
+
+        r = c.post("/api/upload", data={"part_id": "P003"}, files={"file": ("x.txt", b"nie obraz", "text/plain")})
+        assert r.status_code == 400
+
+        hist = c.get("/api/results?limit=5").json()
+        assert [h["id_czesci"] for h in hist] == ["P002", "P001"]
+        one = c.get(f"/api/results/{up['id']}").json()
+        assert one["id"] == up["id"]
+        assert c.get("/api/results/20990101_000000_000").status_code == 404
+
+    log = (tmp_path / "results" / "log.csv").read_text(encoding="utf-8").splitlines()
+    assert len(log) == 3  # nagłówek + 2 oceny (klatki podglądu nie są zapisywane)
+
+
+def test_app_starts_in_upload_only_mode_when_camera_fails(tmp_path):
+    cfg = make_cfg(tmp_path, video_path=tmp_path / "nie_istnieje", require_part_id=False)
+    app = create_app(cfg, detector=make_detector(cfg))
+    with TestClient(app) as c:
+        st = c.get("/api/status").json()
+        assert st["tylko_wgrywanie"] is True
+        assert "tylko wgrywania" in st["komunikat"] and st["kamera"]["blad"]
+        assert c.get("/stream.mjpg").status_code == 503
+        assert c.post("/api/freeze", data={}).status_code == 409
+        import cv2
+
+        ok, buf = cv2.imencode(".jpg", np.zeros((100, 100, 3), np.uint8))
+        r = c.post("/api/upload", files={"file": ("a.jpg", buf.tobytes(), "image/jpeg")})
+        assert r.status_code == 200 and r.json()["decyzja"] == "brak_wady"
+
+
+def test_app_without_model_still_starts(tmp_path):
+    cfg = make_cfg(tmp_path, source="none")
+    cfg.model.path = str(tmp_path / "brak_modelu.engine")
+    app = create_app(cfg)  # model nie istnieje -> brak detektora, ale aplikacja działa
+    with TestClient(app) as c:
+        st = c.get("/api/status").json()
+        assert st["model"] is None and "model nie jest załadowany" in st["komunikat"]
+        import cv2
+
+        ok, buf = cv2.imencode(".jpg", np.zeros((10, 10, 3), np.uint8))
+        r = c.post("/api/upload", data={"part_id": "X"}, files={"file": ("a.jpg", buf.tobytes(), "image/jpeg")})
+        assert r.status_code == 503
+
+
+def test_live_loop_yields_during_evaluation(tmp_path):
+    cfg = make_cfg(tmp_path, video_path=frames_dir(tmp_path))
+    det = make_detector(cfg)
+    cam = Camera(VideoSource(cfg.camera.video.path, fps=30), 2)
+    app = create_app(cfg, detector=det, camera=cam)
+    state = app.state.app_state
+    with TestClient(app) as c:
+        wait_for(lambda: c.get("/api/live").json()["stan"] == "podglad")
+        state.evaluating.set()
+        det.gpu_lock.acquire()
+        try:
+            wait_for(lambda: c.get("/api/live").json()["stan"] == "ocena_w_toku")
+            assert c.get("/api/status").json()["ocena_w_toku"] is True
+        finally:
+            det.gpu_lock.release()
+            state.evaluating.clear()
+        wait_for(lambda: c.get("/api/live").json()["stan"] == "podglad")
