@@ -46,7 +46,7 @@ for mod in ("numpy", "cv2", "torch", "torchvision", "ultralytics", "tensorrt", "
         print(f"[BŁĄD] {mod}: {e}")
 try:
     import torch
-    print("[ OK ] torch.cuda.is_available() =", torch.cuda.is_available())
+    print("[INFO] torch.cuda.is_available() =", torch.cuda.is_available())
     if not torch.cuda.is_available():
         print("[UWAGA] torch bez CUDA - zainstaluj koło PyTorch od NVIDIA dla Twojego JetPacka (docs/jetson.md)")
 except Exception:
@@ -55,7 +55,7 @@ try:
     import cv2
     info = cv2.getBuildInformation()
     gst = [l for l in info.splitlines() if "GStreamer" in l]
-    print("[ OK ] OpenCV:", gst[0].strip() if gst else "brak informacji o GStreamer")
+    print("[INFO] OpenCV:", gst[0].strip() if gst else "brak informacji o GStreamer")
     if not gst or "NO" in gst[0]:
         print("[BŁĄD] OpenCV BEZ GStreamera - kamera CSI nie zadziała przez cv2. "
               "Odinstaluj pip-owy opencv-python (pip uninstall opencv-python opencv-python-headless) "
