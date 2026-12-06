@@ -29,6 +29,9 @@ from .tiling import RawDetection
 log = logging.getLogger(__name__)
 
 
+MODES = ("fast", "tiled")
+
+
 @dataclass
 class Detection:
     """Wykrycie po scaleniu, we współrzędnych pikselowych obrazu wejściowego."""
@@ -159,8 +162,8 @@ class Detector:
         else:
             self.defect_ids = set(names)
         self.names = names
-        # Wspólna blokada GPU: podgląd na żywo ustępuje, gdy trwa ocena (tryb tiled).
-        self.gpu_lock = threading.Lock()
+        # Jedna detekcja naraz: Podgląd (blocking=False) pomija klatkę, gdy GPU zajmuje Ocena.
+        self._gpu_lock = threading.Lock()
 
     @classmethod
     def from_config(cls, model_cfg, tiling_params: Optional[TilingParams] = None) -> Detector:
@@ -186,7 +189,31 @@ class Detector:
             "klasy_wady": sorted(str(self.names[i]) for i in self.defect_ids),
         }
 
-    # ------------------------------------------------------------------ surowe wykrycia
+    # ------------------------------------------------------------------ wykrywanie
+    def detect(self, img: np.ndarray, mode: str = "tiled", blocking: bool = True) -> Optional[List[Detection]]:
+        """Wykrycia z progiem z konfiguracji (``conf_threshold``). ``mode``: ``"fast"`` (Podgląd) albo
+        ``"tiled"`` (Ocena). Przy ``blocking=False`` zwraca None, jeśli GPU jest zajęte inną detekcją."""
+        cands = self.candidates(img, mode, floor=self.conf_threshold, blocking=blocking)
+        return None if cands is None else cands.at(self.conf_threshold)
+
+    def candidates(self, img: np.ndarray, mode: str = "tiled", floor: float = 0.01,
+                   blocking: bool = True) -> Optional[Candidates]:
+        """Jeden przebieg modelu z niskim progiem ``floor``; wynik dla dowolnego progu >= floor daje
+        ``.at(prog)`` bez ponownego uruchamiania modelu - identycznie jak ``detect`` z tym progiem.
+        Przy ``blocking=False`` zwraca None, jeśli GPU jest zajęte."""
+        if mode not in MODES:
+            raise ValueError(f"Nieznany tryb detekcji: {mode!r} (dozwolone: {MODES})")
+        if not self._gpu_lock.acquire(blocking=blocking):
+            return None
+        try:
+            t0 = time.perf_counter()
+            raw = self._raw_tiled(img, floor) if mode == "tiled" else self._raw_fast(img, floor)
+            self.last_inference_ms = (time.perf_counter() - t0) * 1000.0
+        finally:
+            self._gpu_lock.release()
+        return Candidates(raw, mode, float(floor), self.tiling)
+
+    # ------------------------------------------------------------------ wnętrze: surowe wykrycia
     def _run(self, img: np.ndarray, conf: float) -> np.ndarray:
         out = self.backend.predict(img, self.imgsz, conf, self.iou)
         out = np.asarray(out, dtype=np.float32).reshape(-1, 6)
@@ -194,18 +221,18 @@ class Detector:
             out = out[np.isin(out[:, 5].astype(int), list(self.defect_ids))]
         return out
 
-    def raw_fast(self, img: np.ndarray, conf: float) -> List[RawDetection]:
+    def _raw_fast(self, img: np.ndarray, conf: float) -> List[RawDetection]:
         small, scale = resize_long_side(img, self.imgsz)
         out = self._run(small, conf)
         return [RawDetection(*(float(v) * scale for v in r[:4]), conf=float(r[4]), cls=int(r[5]), source="full")
                 for r in out]
 
-    def raw_tiled(self, img: np.ndarray, conf: float) -> List[RawDetection]:
+    def _raw_tiled(self, img: np.ndarray, conf: float) -> List[RawDetection]:
         h, w = img.shape[:2]
         p = self.tiling
         dets: List[RawDetection] = []
         if p.full_pass or max(h, w) <= p.tile_size:
-            dets += self.raw_fast(img, conf)
+            dets += self._raw_fast(img, conf)
         if max(h, w) > p.tile_size:
             for tile in tiling.tile_offsets_for_image(w, h, p.tile_size, p.overlap, p.max_tiles):
                 x0, y0, x1, y1 = tile
@@ -216,28 +243,31 @@ class Detector:
                     dets.append(RawDetection(*box, conf=float(r[4]), cls=int(r[5]), source="tile", cut=cut))
         return dets
 
-    def finalize(self, raw: List[RawDetection], mode: str, conf: Optional[float] = None) -> List[Detection]:
-        """Filtr progu + (dla trybu tiled) scalanie. Osobno od ``raw_*``, żeby ewaluacja mogła przeglądać
-        progi bez ponownego uruchamiania modelu."""
-        thr = self.conf_threshold if conf is None else conf
-        dets = tiling.filter_conf(raw, thr)
-        if mode == "tiled":
-            p = self.tiling
+
+class Candidates:
+    """Wykrycia z jednego przebiegu modelu, przed progiem i scalaniem.
+
+    ``at(prog)`` filtruje progiem i (w trybie ``tiled``) scala kafelki - scalanie zależy od progu, dlatego
+    nie da się po prostu odfiltrować gotowego wyniku. Szczegóły kafelkowania (ramki ucięte na Szwach)
+    zostają w środku.
+    """
+
+    def __init__(self, raw: List[RawDetection], mode: str, floor: float, tiling_params: TilingParams):
+        self._raw = raw
+        self.mode = mode
+        self.floor = floor
+        self._tiling = tiling_params
+
+    def __len__(self) -> int:
+        return len(self._raw)
+
+    def at(self, threshold: float) -> List[Detection]:
+        if threshold < self.floor - 1e-12:
+            raise ValueError(f"Próg {threshold} jest niższy niż próg przebiegu modelu {self.floor}")
+        dets = tiling.filter_conf(self._raw, threshold)
+        if self.mode == "tiled":
+            p = self._tiling
             dets = tiling.merge_detections(dets, p.nms_iou, p.fuse_ios, p.seam_tol)
         else:
             dets = sorted(dets, key=lambda d: -d.conf)
         return [Detection(d.x1, d.y1, d.x2, d.y2, d.conf, DEFECT_CLASS_NAME) for d in dets]
-
-    def detect(self, img: np.ndarray, mode: str = "tiled", conf: Optional[float] = None,
-               blocking: bool = True) -> Optional[List[Detection]]:
-        """Pełne wykrywanie z blokadą GPU. Przy ``blocking=False`` zwraca None, jeśli GPU jest zajęte."""
-        thr = self.conf_threshold if conf is None else conf
-        if not self.gpu_lock.acquire(blocking=blocking):
-            return None
-        try:
-            t0 = time.perf_counter()
-            raw = self.raw_tiled(img, thr) if mode == "tiled" else self.raw_fast(img, thr)
-            self.last_inference_ms = (time.perf_counter() - t0) * 1000.0
-        finally:
-            self.gpu_lock.release()
-        return self.finalize(raw, mode, thr)

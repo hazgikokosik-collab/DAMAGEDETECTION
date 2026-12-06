@@ -1,3 +1,5 @@
+import threading
+
 import numpy as np
 import pytest
 
@@ -76,22 +78,53 @@ def test_conf_threshold_and_defect_class_filter():
         Detector(be, defect_classes=["wada"])
 
 
-def test_finalize_threshold_without_rerun():
+def test_candidates_threshold_without_rerun():
     be = FakeBackend(lambda img, s: [(0, 0, 10, 10, 0.3, 0), (50, 50, 60, 60, 0.7, 0)])
     det = Detector(be, imgsz=640, conf_threshold=0.5)
-    raw = det.raw_fast(np.zeros((100, 100, 3), np.uint8), 0.01)
-    assert len(raw) == 2
-    assert len(det.finalize(raw, "fast", 0.5)) == 1 and len(det.finalize(raw, "fast", 0.1)) == 2
+    img = np.zeros((100, 100, 3), np.uint8)
+    cands = det.candidates(img, "fast", floor=0.01)
+    assert len(cands) == 2
+    assert len(cands.at(0.5)) == 1 and len(cands.at(0.1)) == 2
     assert len(be.calls) == 1
+    assert [(d.x1, d.conf) for d in cands.at(0.5)] == [(d.x1, d.conf) for d in det.detect(img, "fast")]
+    with pytest.raises(ValueError):
+        cands.at(0.005)  # poniżej progu przebiegu - wynik byłby niepełny
+
+
+def test_candidates_match_detect_in_tiled_mode():
+    det = Detector(FakeBackend(), imgsz=1280, conf_threshold=0.5)
+    cands = det.candidates(scene(), "tiled", floor=0.01)
+    assert cands.mode == "tiled"
+    a = [(d.x1, d.y1, d.x2, d.y2) for d in cands.at(0.5)]
+    b = [(d.x1, d.y1, d.x2, d.y2) for d in det.detect(scene(), "tiled")]
+    assert a == b and len(a) == 1
+
+
+def test_unknown_mode_rejected():
+    det = Detector(FakeBackend(), imgsz=64)
+    with pytest.raises(ValueError):
+        det.detect(np.zeros((10, 10, 3), np.uint8), mode="szybki")
 
 
 def test_non_blocking_returns_none_when_gpu_busy():
-    det = Detector(FakeBackend(), imgsz=64)
-    det.gpu_lock.acquire()
+    gate, entered = threading.Event(), threading.Event()
+
+    def slow(img, imgsz):
+        entered.set()
+        gate.wait(5)
+        return []
+
+    det = Detector(FakeBackend(slow), imgsz=64)
+    img = np.zeros((10, 10, 3), np.uint8)
+    t = threading.Thread(target=det.detect, args=(img, "tiled"))
+    t.start()
     try:
-        assert det.detect(np.zeros((10, 10, 3), np.uint8), mode="fast", blocking=False) is None
+        assert entered.wait(5)
+        assert det.detect(img, mode="fast", blocking=False) is None
     finally:
-        det.gpu_lock.release()
+        gate.set()
+        t.join(5)
+    assert det.detect(img, mode="fast", blocking=False) == []
 
 
 def test_model_info_hash(tmp_path):

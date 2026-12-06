@@ -90,3 +90,8 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
     negatyw, strażnik `--overwrite`, `data.yaml`). Przygotowanie Roboflow, kafelki, podział wg części
     i ewaluacja korzystają tylko z tych dwóch wejść. Wyniki skryptów na danych z paczki są bajt w bajt
     identyczne jak przed zmianą.
+18. **Kandydaci detekcji** (`inference/detector.py`, przegląd architektury - kandydat C): `Detector.candidates(obraz,
+    tryb, floor)` uruchamia model raz z niskim progiem, a `.at(prog)` filtruje i scala kafelki dla dowolnego
+    progu ≥ floor. `detect()` to `candidates(...).at(conf_threshold)`, więc aplikacja i ewaluacja (przegląd
+    progów) idą tą samą ścieżką. Surowe wykrycia, ramki ucięte na Szwach i blokada GPU są prywatne; nieznany
+    tryb i próg poniżej floor dają `ValueError`. Wyniki ewaluacji na danych z paczki identyczne jak przed zmianą.

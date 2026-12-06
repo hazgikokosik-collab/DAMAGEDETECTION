@@ -8,7 +8,7 @@ Funkcje:
 * wgrywanie zdjęcia (ta sama ścieżka co "Zatrzymaj i oceń"),
 * panel wyniku i lista ostatnich ocen.
 
-Dostęp do GPU jest serializowany (``Detector.gpu_lock``): pętla podglądu nie czeka na GPU, tylko pomija
+Dostęp do GPU jest serializowany w ``Detector``: pętla podglądu nie czeka na GPU, tylko pomija
 klatkę, gdy trwa ocena.
 
 UWAGA: ten moduł celowo NIE używa ``from __future__ import annotations`` - FastAPI odczytuje adnotacje

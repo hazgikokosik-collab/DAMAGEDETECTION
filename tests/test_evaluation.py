@@ -24,7 +24,7 @@ def test_evaluate_end_to_end_with_fake_model(tmp_path):
     det = Detector(FakeBackend(), imgsz=1280, conf_threshold=0.5)
     for mode in ("fast", "tiled"):
         for it in items:
-            it.raw = None
+            it.candidates = None
         rep = evaluate(det, items, mode, thresholds=[0.1, 0.5, 0.95])
         assert rep["prog_z_configu"]["recall"] == 1.0
         assert rep["prog_z_configu"]["image_false_alarm_rate"] == 0.0
