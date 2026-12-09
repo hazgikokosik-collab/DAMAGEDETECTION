@@ -11,7 +11,13 @@ bash scripts/check_jetson.sh
 
 Skrypt pokazuje model płytki, wersję L4T/JetPack, Pythona, CUDA/TensorRT, OpenCV (czy ma GStreamer),
 urządzenia `/dev/video*` i próbuje zrobić jedną klatkę z kamery CSI do `/tmp/test_kamery_csi.jpg`.
-Przy błędzie podpowiada, co zrobić (sterownik IMX477, `nvargus-daemon`, plan B - kamera USB).
+Wypisuje też tryby (rozdzielczość, FPS), które zgłasza sterownik kamery. Przy błędzie podpowiada, co zrobić
+(sterownik IMX477, `nvargus-daemon`, plan B - kamera USB). Test domyślnie używa trybu 4032×3040 @ 15 FPS
+(jak `camera.csi` w `configs/app.yaml`); inny tryb:
+
+```bash
+CSI_WIDTH=1920 CSI_HEIGHT=1080 CSI_FPS=30 bash scripts/check_jetson.sh
+```
 
 | L4T | JetPack | Python | Uwagi |
 |---|---|---|---|

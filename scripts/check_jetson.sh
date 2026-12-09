@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 # Diagnostyka Jetsona i kamery Arducam B0249 (IMX477) przed uruchomieniem aplikacji.
 # Użycie:  bash scripts/check_jetson.sh [sensor-id] [plik_wyjściowy.jpg]
+# Tryb testu kamery (domyślnie jak camera.csi w configs/app.yaml) można zmienić zmiennymi, np.:
+#          CSI_WIDTH=1920 CSI_HEIGHT=1080 CSI_FPS=30 bash scripts/check_jetson.sh
 # Skrypt niczego nie instaluje i nie zmienia - tylko sprawdza i podpowiada.
 
 SENSOR_ID="${1:-0}"
 OUT_JPG="${2:-/tmp/test_kamery_csi.jpg}"
+CSI_WIDTH="${CSI_WIDTH:-4032}"
+CSI_HEIGHT="${CSI_HEIGHT:-3040}"
+CSI_FPS="${CSI_FPS:-15}"
 OK="[ OK ]"; WARN="[UWAGA]"; ERR="[BŁĄD]"
 
 sekcja() { echo; echo "=== $1 ==="; }
@@ -79,15 +84,20 @@ else
 fi
 dmesg 2>/dev/null | grep -i -E "imx477|imx219|arducam" | tail -n 5
 
-sekcja "Test kamery CSI (nvarguscamerasrc, sensor-id=$SENSOR_ID)"
+sekcja "Test kamery CSI (nvarguscamerasrc, sensor-id=$SENSOR_ID, ${CSI_WIDTH}x${CSI_HEIGHT} @ ${CSI_FPS} fps)"
 if ! command -v gst-launch-1.0 >/dev/null; then
   echo "$ERR Brak gst-launch-1.0 (pakiet gstreamer1.0-tools)."
 else
   rm -f "$OUT_JPG"
   timeout 20 gst-launch-1.0 -e nvarguscamerasrc sensor-id="$SENSOR_ID" num-buffers=30 ! \
-    'video/x-raw(memory:NVMM),width=4032,height=3040,framerate=15/1' ! \
+    "video/x-raw(memory:NVMM),width=${CSI_WIDTH},height=${CSI_HEIGHT},framerate=${CSI_FPS}/1" ! \
     nvvidconv ! 'video/x-raw,format=I420' ! jpegenc ! multifilesink location="$OUT_JPG" max-files=1 \
     > /tmp/test_kamery_gst.log 2>&1
+  MODES=$(grep -E "GST_ARGUS: [0-9]+ x [0-9]+" /tmp/test_kamery_gst.log | sed -e 's/^ *GST_ARGUS: */     /' -e 's/ Duration.*//')
+  if [ -n "$MODES" ]; then
+    echo "Tryby zgłoszone przez sterownik (szerokość x wysokość, FR = fps) - wpisz pasujący w camera.csi:"
+    echo "$MODES"
+  fi
   if [ -s "$OUT_JPG" ]; then
     echo "$OK Zapisano klatkę: $OUT_JPG ($(du -h "$OUT_JPG" | cut -f1)). Obejrzyj ją (ostrość, ekspozycja)."
   else
@@ -105,6 +115,8 @@ Co sprawdzić:
        inaczej sterownik Arducam dla tej wersji L4T. Obsługa B0249 na Orin NIE jest potwierdzona.
   3. Usługa Argus: sudo systemctl restart nvargus-daemon  i spróbuj ponownie.
   4. Inny sensor-id: bash scripts/check_jetson.sh 1
+     Inny tryb (jeśli sterownik nie ma testowanego trybu - patrz lista trybów wyżej):
+       CSI_WIDTH=1920 CSI_HEIGHT=1080 CSI_FPS=30 bash scripts/check_jetson.sh
   5. Plan B: kamera USB/UVC (np. Arducam B0280 lub inna UVC 12 Mpx) -> w configs/app.yaml
      camera.source: usb (działa bez specjalnych sterowników).
   Aplikacja i tak wystartuje - w trybie "tylko wgrywanie zdjęć".
