@@ -14,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
-import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Sequence
@@ -153,7 +152,6 @@ class Detector:
         self.model_path = str(model_path) if model_path else ""
         self.model_version = model_version
         self.model_sha256 = ""
-        self.last_inference_ms = 0.0
         if model_path and Path(model_path).is_file():
             self.model_sha256 = file_sha256(Path(model_path))
         names = backend.names or {0: DEFECT_CLASS_NAME}
@@ -195,9 +193,7 @@ class Detector:
         if not self._gpu_lock.acquire(blocking=blocking):
             return None
         try:
-            t0 = time.perf_counter()
             raw = self._raw_tiled(img, floor) if mode == "tiled" else self._raw_fast(img, floor)
-            self.last_inference_ms = (time.perf_counter() - t0) * 1000.0
         finally:
             self._gpu_lock.release()
         return Candidates(raw, mode, float(floor), self.tiling)

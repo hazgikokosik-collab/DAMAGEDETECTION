@@ -12,9 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
-from typing import Callable, Dict, List, Optional, Sequence
-
-import numpy as np
+from typing import List, Optional, Sequence
 
 from .boxes import as_boxes, iou_matrix
 
@@ -107,32 +105,12 @@ def default_thresholds(step: float = 0.01, lo: float = 0.01, hi: float = 0.95) -
     return [round(lo + i * step, 4) for i in range(n)]
 
 
-def threshold_sweep(
-    gts: Sequence,
-    predict_at: Callable[[float], Sequence],
-    thresholds: Optional[Sequence[float]] = None,
-    iou_thr: float = 0.3,
-) -> List[Metrics]:
-    """Liczy metryki dla każdego progu. ``predict_at(thr)`` zwraca listę ramek (na obraz) dla tego progu
-    (w trybie kafelkowym scalanie zależy od progu, więc predykcje są wyliczane osobno dla każdego progu)."""
-    out = []
-    for t in thresholds or default_thresholds():
-        out.append(compute_metrics(gts, predict_at(t), threshold=t, iou_thr=iou_thr))
-    return out
-
-
 def best_threshold(sweep: Sequence[Metrics], target_recall: float = 0.95) -> Optional[Metrics]:
     """Najwyższy próg, przy którym recall wad >= cel. None, jeśli cel nie jest osiągalny."""
     ok = [m for m in sweep if not math.isnan(m.recall) and m.recall >= target_recall]
     if not ok:
         return None
     return max(ok, key=lambda m: m.threshold)
-
-
-def filter_by_conf(boxes_with_conf: np.ndarray, thr: float) -> np.ndarray:
-    """(N,5) x1,y1,x2,y2,conf -> (M,4) z conf >= thr."""
-    a = np.asarray(boxes_with_conf, dtype=np.float64).reshape(-1, 5)
-    return a[a[:, 4] >= thr, :4]
 
 
 def format_table(rows: Sequence[Metrics]) -> str:
@@ -146,7 +124,3 @@ def format_table(rows: Sequence[Metrics]) -> str:
         lines.append(f"{m.threshold:>6.2f} {f(m.recall):>7} {f(m.recall_wilson_low):>9} {f(m.fp_per_image):>9} "
                      f"{f(m.image_recall):>11} {f(m.image_false_alarm_rate):>17}")
     return "\n".join(lines)
-
-
-def metrics_dict_list(rows: Sequence[Metrics]) -> List[Dict]:
-    return [m.to_dict() for m in rows]

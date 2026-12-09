@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import math
 
 import numpy as np
@@ -6,10 +8,8 @@ import pytest
 from paintdefect.metrics import (
     best_threshold,
     compute_metrics,
-    filter_by_conf,
     format_table,
     match_image,
-    threshold_sweep,
     wilson_lower,
 )
 
@@ -51,7 +51,7 @@ def test_threshold_sweep_picks_highest_threshold_with_target_recall():
     gts = [np.array([[0, 0, 10, 10]]), np.array([[0, 0, 10, 10]]), np.zeros((0, 4))]
     preds = [np.array([[0, 0, 10, 10, 0.9]]), np.array([[0, 0, 10, 10, 0.3]]),
              np.array([[0, 0, 5, 5, 0.2]])]
-    sweep = threshold_sweep(gts, lambda t: [filter_by_conf(p, t) for p in preds], [0.1, 0.25, 0.3, 0.5, 0.9])
+    sweep = [compute_metrics(gts, [p[p[:, 4] >= t, :4] for p in preds], t) for t in (0.1, 0.25, 0.3, 0.5, 0.9)]
     rec = {m.threshold: m.recall for m in sweep}
     assert rec[0.3] == 1.0 and rec[0.5] == 0.5
     best = best_threshold(sweep, 0.95)

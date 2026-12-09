@@ -5,8 +5,6 @@ Celowo czysty numpy - bez torcha - żeby działało w testach i na każdym kompu
 
 from __future__ import annotations
 
-from typing import Sequence
-
 import numpy as np
 
 
@@ -43,15 +41,6 @@ def iou_matrix(a, b) -> np.ndarray:
     return out
 
 
-def ios_matrix(a, b) -> np.ndarray:
-    """Przecięcie podzielone przez pole MNIEJSZEJ ramki (intersection over smaller)."""
-    inter = intersection(a, b)
-    smaller = np.minimum(area(a)[:, None], area(b)[None, :])
-    with np.errstate(divide="ignore", invalid="ignore"):
-        out = np.where(smaller > 0, inter / smaller, 0.0)
-    return out
-
-
 def nms(boxes, scores, iou_threshold: float) -> list:
     """Klasyczne NMS niezależne od klasy. Zwraca indeksy zachowanych ramek (od najpewniejszej)."""
     b = as_boxes(boxes)
@@ -66,34 +55,3 @@ def nms(boxes, scores, iou_threshold: float) -> list:
         ious = iou_matrix(b[i : i + 1], b[order])[0]
         order = [j for j, v in zip(order, ious) if v < iou_threshold]
     return keep
-
-
-def clip_boxes(boxes, width: float, height: float) -> np.ndarray:
-    b = as_boxes(boxes).copy()
-    b[:, [0, 2]] = np.clip(b[:, [0, 2]], 0, width)
-    b[:, [1, 3]] = np.clip(b[:, [1, 3]], 0, height)
-    return b
-
-
-def union_box(a: Sequence[float], b: Sequence[float]) -> tuple:
-    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
-
-
-def yolo_to_xyxy(cx: float, cy: float, w: float, h: float, img_w: float, img_h: float) -> tuple:
-    """Ramka YOLO (znormalizowana, środek + rozmiar) -> piksele (x1, y1, x2, y2)."""
-    return (
-        (cx - w / 2) * img_w,
-        (cy - h / 2) * img_h,
-        (cx + w / 2) * img_w,
-        (cy + h / 2) * img_h,
-    )
-
-
-def xyxy_to_yolo(x1: float, y1: float, x2: float, y2: float, img_w: float, img_h: float) -> tuple:
-    """Piksele (x1, y1, x2, y2) -> ramka YOLO (znormalizowana)."""
-    return (
-        (x1 + x2) / 2 / img_w,
-        (y1 + y2) / 2 / img_h,
-        (x2 - x1) / img_w,
-        (y2 - y1) / img_h,
-    )

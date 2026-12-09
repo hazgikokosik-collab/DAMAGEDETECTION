@@ -23,15 +23,15 @@ log = logging.getLogger(__name__)
 BANNERS = {"ocena_w_toku": "OCENA W TOKU...", "brak_modelu": "BRAK MODELU - tylko podglad"}
 
 
-def idle_status(stan: str) -> dict:
+def idle_status(state: str) -> dict:
     """Stan wskaźnika, gdy nie ma jeszcze klatki (start, brak kamery, błąd kamery)."""
-    return {"stan": stan, "wada": False, "liczba": 0, "fps": 0.0, "czas": time.time()}
+    return {"stan": state, "wada": False, "liczba": 0, "fps": 0.0, "czas": time.time()}
 
 
 class LivePreview:
     """Krok Podglądu. ``busy`` mówi, czy trwa Ocena (wtedy klatka idzie bez detekcji, z banerem).
 
-    Stany (``stan``): ``podglad``, ``podglad_bez_detekcji`` (detekcja wyłączona w configu), ``brak_modelu``,
+    Stany (pole ``"stan"``): ``podglad``, ``podglad_bez_detekcji`` (detekcja wyłączona w configu), ``brak_modelu``,
     ``ocena_w_toku`` (GPU zajęte Oceną), ``blad_detekcji: ...`` (wyjątek detektora - Podgląd działa dalej).
     """
 
@@ -46,18 +46,18 @@ class LivePreview:
 
     def render(self, frame: np.ndarray) -> Tuple[bytes, dict]:
         """Zwraca (JPEG do strumienia, stan wskaźnika)."""
-        dets, stan = self._detect(frame)
+        dets, state = self._detect(frame)
         small, scale = resize_long_side(frame, int(self.cfg.stream_max_width))
         if dets is not None:
             scaled = [Detection(d.x1 / scale, d.y1 / scale, d.x2 / scale, d.y2 / scale, d.conf) for d in dets]
             img = draw_detections(small, scaled, copy=small is frame)
-        elif stan in BANNERS:
-            img = draw_detections(small, [], banner=BANNERS[stan], copy=small is frame)
+        elif state in BANNERS:
+            img = draw_detections(small, [], banner=BANNERS[state], copy=small is frame)
         else:
             img = small
         jpeg = encode_jpeg(img, self.cfg.jpeg_quality)
         return jpeg, {
-            "stan": stan,
+            "stan": state,
             "wada": bool(dets),
             "liczba": len(dets) if dets is not None else 0,
             "fps": round(self._tick(), 1),

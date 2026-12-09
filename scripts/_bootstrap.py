@@ -1,5 +1,7 @@
 """Dodaje ``src/`` do ścieżki, żeby skrypty działały także bez ``pip install -e .`` (np. na Jetsonie)."""
 
+from __future__ import annotations
+
 import sys
 from pathlib import Path
 

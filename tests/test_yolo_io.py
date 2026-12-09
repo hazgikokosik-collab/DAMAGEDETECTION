@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import pytest
 
 from paintdefect.boxes import iou_matrix, nms

@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -41,11 +40,6 @@ def bright_boxes(img, thr=200, conf=0.9):
     if len(xs) == 0:
         return []
     return [(xs.min(), ys.min(), xs.max() + 1, ys.max() + 1, conf, 0)]
-
-
-@pytest.fixture
-def fake_backend():
-    return FakeBackend()
 
 
 def write_img(path: Path, img) -> None:
