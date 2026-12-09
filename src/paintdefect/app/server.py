@@ -28,6 +28,7 @@ import numpy as np
 from .. import __version__
 from ..camera import Camera, make_source
 from ..config import AppConfig
+from ..image_header import image_size
 from ..inference.detector import Detector, load_detector
 from ..inspection import InspectionUnavailable, Inspector, InvalidInspection
 from ..live import LivePreview, idle_status
@@ -236,9 +237,13 @@ def create_app(cfg: AppConfig, detector: Optional[Detector] = None, camera: Opti
             raw = file.file.read(limit + 1)
             if len(raw) > limit:
                 raise HTTPException(413, f"Plik większy niż {cfg.server.max_upload_mb} MB.")
+            size = image_size(raw)  # z nagłówka: za duże zdjęcie odrzucone BEZ dekodowania (RAM, czas)
+            if size is None:
+                raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF, WEBP).")
+            inspector.check_image_size(*size)
             img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
             if img is None:
-                raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF).")
+                raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF, WEBP).")
             return img, raw
 
         return _inspect(decoded_upload, part_id, "wgrane", file.filename or "")

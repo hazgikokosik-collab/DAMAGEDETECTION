@@ -9,7 +9,8 @@ from paintdefect.storage import InspectionRecord, ResultStore, sanitize_part_id
 
 
 def _rec(dets, part="P-01/ąę", mode="zatrzymaj_i_ocen"):
-    return InspectionRecord(detections=dets, threshold=0.1, mode=mode, source="kamera", part_id=part,
+    return InspectionRecord(detections=dets, is_defect=bool(dets), threshold=0.1, mode=mode, source="kamera",
+                            part_id=part,
                             model={"plik": "best.engine", "sha256": "abc", "wersja": "v1"}, width=64, height=48,
                             inference_ms=12.3)
 
@@ -73,3 +74,13 @@ def test_uploaded_original_saved_byte_for_byte(tmp_path):
     # nieznany format -> oryginał kodowany wg configu (jak klatka z kamery)
     d = store.save(img, img, _rec([]), original_file=b"????")
     assert d["pliki"]["oryginal"].endswith("_oryginal.jpg")
+
+
+def test_store_records_decision_it_is_given(tmp_path):
+    # Decyzję podejmuje Ocena; zapis jej nie przelicza (jedno źródło prawdy)
+    store = ResultStore(tmp_path / "res")
+    img = np.zeros((48, 64, 3), np.uint8)
+    rec = _rec([{"x1": 1, "y1": 2, "x2": 10, "y2": 20, "conf": 0.55, "label": "wada"}])
+    rec.is_defect = False
+    d = store.save(img, img, rec)
+    assert d["decyzja"] == "brak_wady" and store.recent(1)[0]["decyzja"] == "brak_wady"

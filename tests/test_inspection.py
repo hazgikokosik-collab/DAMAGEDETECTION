@@ -98,13 +98,18 @@ def test_busy_during_inspection_and_serialized(tmp_path):
     assert len(results) == 2 and len({r["id"] for r in results}) == 2
 
 
-def test_too_large_image_is_rejected_not_crashing(tmp_path):
-    det = Detector(FakeBackend(), imgsz=1280, conf_threshold=0.2)
+def test_too_large_image_is_rejected_before_model_runs(tmp_path):
+    be = FakeBackend()
+    det = Detector(be, imgsz=1280, conf_threshold=0.2)
     det.tiling.max_tiles = 4  # 2000x1500 przy kafelku 1280 -> 4 kafelki; większy obraz przekroczy limit
     insp = Inspector(det, ResultStore(tmp_path / "wyniki"))
     with pytest.raises(InvalidInspection, match="za duże"):
+        insp.check_image_size(4032, 3040)  # same wymiary (np. z nagłówka pliku)
+    with pytest.raises(InvalidInspection, match="za duże"):
         insp.inspect(np.zeros((3040, 4032, 3), np.uint8), "P1", "wgrane")
+    assert be.calls == []  # model nie został uruchomiony ani razu
     assert not insp.busy and insp.store.recent(1) == []  # nic nie zapisano, Podgląd nie zablokowany
+    insp.check_image_size(2000, 1500)  # w limicie - bez wyjątku
     assert insp.inspect(scratch_image(), "P1")["decyzja"] == "wada"
 
 
@@ -115,3 +120,13 @@ def test_upload_original_file_kept(tmp_path):
     raw = cv2.imencode(".png", img)[1].tobytes()
     res = make_inspector(tmp_path).inspect(img, "P1", "wgrane", "zdj.png", original_file=raw)
     assert (tmp_path / "wyniki" / res["pliki"]["oryginal"]).read_bytes() == raw
+
+
+def test_decision_is_single_rule_shared_by_image_json_and_csv(tmp_path):
+    from paintdefect.inspection import decide
+
+    assert decide([]) is False and decide([object()]) is True
+    insp = make_inspector(tmp_path)
+    for img, expected in ((scratch_image(), "wada"), (np.zeros((300, 400, 3), np.uint8), "brak_wady")):
+        res = insp.inspect(img, "P1")
+        assert res["decyzja"] == expected and insp.store.recent(1)[0]["decyzja"] == expected

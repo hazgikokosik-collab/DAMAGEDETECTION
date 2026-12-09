@@ -99,13 +99,6 @@ def test_app_with_video_source_and_fake_model(tmp_path):
         r = c.post("/api/upload", data={"part_id": "P003"}, files={"file": ("x.txt", b"nie obraz", "text/plain")})
         assert r.status_code == 400
 
-        # za duże zdjęcie (więcej kafelków niż tiling.max_tiles) -> 400 z komunikatem, nie 500
-        import cv2
-
-        big = cv2.imencode(".png", np.zeros((12000, 12000, 3), np.uint8))[1].tobytes()
-        r = c.post("/api/upload", data={"part_id": "P004"}, files={"file": ("duze.png", big, "image/png")})
-        assert r.status_code == 400 and "za duże" in r.json()["detail"]
-
         hist = c.get("/api/results?limit=5").json()
         assert [h["id_czesci"] for h in hist] == ["P002", "P001"]
         one = c.get(f"/api/results/{up['id']}").json()
@@ -175,3 +168,24 @@ def test_live_loop_yields_during_inspection(tmp_path):
             t.join(10)
         wait_for(lambda: c.get("/api/live").json()["stan"] == "podglad")
         assert c.get("/api/results").json()[0]["id_czesci"] == "P9"
+
+
+def test_too_large_upload_rejected_from_header_without_decoding(tmp_path, monkeypatch):
+    import cv2
+
+    cfg = make_cfg(tmp_path, source="none")
+    cfg.tiling.max_tiles = 2
+    be = FakeBackend()
+    det = Detector(be, imgsz=1280, conf_threshold=cfg.model.conf_threshold, tiling_params=cfg.tiling)
+    big = cv2.imencode(".png", np.zeros((3000, 3000, 3), np.uint8))[1].tobytes()  # 3 x 3 = 9 kafelków > 2
+    small = cv2.imencode(".png", np.zeros((1000, 1000, 3), np.uint8))[1].tobytes()
+    decoded = []
+    real_imdecode = cv2.imdecode
+    monkeypatch.setattr(cv2, "imdecode", lambda *a: decoded.append(1) or real_imdecode(*a))
+    with TestClient(create_app(cfg, detector=det)) as c:
+        r = c.post("/api/upload", data={"part_id": "P1"}, files={"file": ("duze.png", big, "image/png")})
+        assert r.status_code == 400 and "za duże" in r.json()["detail"] and "3000x3000" in r.json()["detail"]
+        assert decoded == [] and be.calls == []  # bez dekodowania i bez modelu
+        assert c.get("/api/results").json() == []
+        r = c.post("/api/upload", data={"part_id": "P2"}, files={"file": ("ok.png", small, "image/png")})
+        assert r.status_code == 200 and decoded == [1]

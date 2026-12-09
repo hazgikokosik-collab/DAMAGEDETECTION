@@ -17,6 +17,7 @@ import numpy as np
 from .config import LiveConfig
 from .drawing import draw_detections, encode_jpeg
 from .inference.detector import Detection, Detector, resize_long_side
+from .inspection import decide
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +59,7 @@ class LivePreview:
         jpeg = encode_jpeg(img, self.cfg.jpeg_quality)
         return jpeg, {
             "stan": state,
-            "wada": bool(dets),
+            "wada": dets is not None and decide(dets),
             "liczba": len(dets) if dets is not None else 0,
             "fps": round(self._tick(), 1),
             "czas": time.time(),

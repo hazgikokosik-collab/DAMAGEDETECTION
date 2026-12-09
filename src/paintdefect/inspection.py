@@ -4,8 +4,9 @@ Jedno wejście: ``Inspector.inspect(obraz, id_czesci, zrodlo)``. Moduł odpowiad
 
 1. reguły ID części (wymagane / maks. długość),
 2. jedna Ocena naraz + flaga ``busy`` (Podgląd na żywo pomija wtedy detekcję),
-3. detekcja w trybie kafelkowym z progiem z konfiguracji,
-4. obraz z ramkami i decyzją,
+3. rozmiar obrazu (limit kafelków) - sprawdzany przed detekcją, dla wgranego pliku już z nagłówka,
+4. detekcja w trybie kafelkowym z progiem z konfiguracji i **Decyzja** (``decide``) - jedyne miejsce,
+   gdzie wynik detekcji zamienia się w wada / brak wady; obraz z ramkami, JSON i CSV tylko ją przenoszą,
 5. zapis: oryginał (wgrany plik bajt w bajt), obraz z ramkami, JSON, wiersz w logu CSV (``ResultStore``).
 
 Aplikacja webowa jest tylko adapterem: tłumaczy ``InvalidInspection`` -> HTTP 400,
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 
@@ -29,6 +30,12 @@ MAX_PART_ID_LEN = 100
 
 # źródło obrazu -> tryb zapisywany w wyniku
 SOURCES = {"kamera": "zatrzymaj_i_ocen", "wgrane": "wgrane_zdjecie"}
+
+
+def decide(detections: Sequence) -> bool:
+    """Decyzja: ``True`` (wada), gdy jest >= 1 wykrycie powyżej Progu. Wykrycia muszą być już odfiltrowane
+    progiem (``Detector.detect`` / ``Candidates.at``). Podgląd używa tej samej reguły (orientacyjnie)."""
+    return len(detections) > 0
 
 
 class InvalidInspection(ValueError):
@@ -67,6 +74,16 @@ class Inspector:
             raise InvalidInspection(f"ID części jest za długie (maks. {MAX_PART_ID_LEN} znaków).")
         return pid
 
+    def check_image_size(self, width: int, height: int) -> None:
+        """Odrzuca obraz za duży dla trybu kafelkowego. Wystarczą wymiary - adapter woła to z nagłówka
+        wgranego pliku, zanim go zdekoduje."""
+        if self.detector is None:
+            return  # i tak skończy się InspectionUnavailable
+        try:
+            self.detector.check_size(width, height)
+        except TooManyTiles as e:
+            raise InvalidInspection(f"Zdjęcie jest za duże do oceny. {e}") from e
+
     def inspect(self, image: np.ndarray, part_id: Optional[str], source: str = "kamera",
                 upload_name: str = "", original_file: Optional[bytes] = None) -> dict:
         """Wiążąca Ocena obrazu. Zwraca zapisany wynik (słownik jak w pliku JSON, z polem ``pliki``).
@@ -83,20 +100,21 @@ class Inspector:
             raise InspectionUnavailable(f"Model nie jest załadowany: {self.detector_error}")
         if image is None or getattr(image, "ndim", 0) != 3:
             raise InvalidInspection("Nieprawidłowy obraz do oceny.")
+        h, w = image.shape[:2]
+        self.check_image_size(w, h)
         with self._lock:
             self._busy.set()
             try:
                 t0 = time.perf_counter()
                 dets = self.detector.detect(image, mode="tiled", blocking=True) or []
                 ms = (time.perf_counter() - t0) * 1000.0
-            except TooManyTiles as e:
-                raise InvalidInspection(f"Zdjęcie jest za duże do oceny. {e}") from e
             finally:
                 self._busy.clear()
-            annotated = draw_detections(image, dets, decision=bool(dets))
-            h, w = image.shape[:2]
+            is_defect = decide(dets)
+            annotated = draw_detections(image, dets, decision=is_defect)
             rec = InspectionRecord(
                 detections=[d.to_dict() for d in dets],
+                is_defect=is_defect,
                 threshold=self.detector.conf_threshold,
                 mode=SOURCES[source],
                 source=source,

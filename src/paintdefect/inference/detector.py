@@ -23,7 +23,7 @@ import numpy as np
 from .. import DEFECT_CLASS_NAME
 from ..data.remap import normalize_name
 from . import tiling
-from .tiling import RawDetection
+from .tiling import RawDetection, TooManyTiles
 
 if TYPE_CHECKING:  # config importuje TilingParams z tego modułu
     from ..config import AppConfig
@@ -212,14 +212,24 @@ class Detector:
         return [RawDetection(*(float(v) * scale for v in r[:4]), conf=float(r[4]), cls=int(r[5]), source="full")
                 for r in out]
 
+    def check_size(self, width: int, height: int) -> None:
+        """Czy obraz zmieści się w limicie kafelków trybu ``tiled``; inaczej ``TooManyTiles``.
+        Wystarczą wymiary (np. z nagłówka pliku) - obraz nie musi być zdekodowany."""
+        p = self.tiling
+        n = 0 if max(width, height) <= p.tile_size else tiling.tile_count(width, height, p.tile_size, p.overlap)
+        if n > p.max_tiles:
+            raise TooManyTiles(f"Obraz {width}x{height} px dałby {n} kafelków (limit {p.max_tiles}). "
+                               "Zmniejsz zdjęcie albo zwiększ tiling.tile_size / max_tiles w configu.")
+
     def _raw_tiled(self, img: np.ndarray, conf: float) -> List[RawDetection]:
         h, w = img.shape[:2]
+        self.check_size(w, h)  # przed jakimkolwiek przebiegiem modelu
         p = self.tiling
         dets: List[RawDetection] = []
         if p.full_pass or max(h, w) <= p.tile_size:
             dets += self._raw_fast(img, conf)
         if max(h, w) > p.tile_size:
-            for tile in tiling.tile_offsets_for_image(w, h, p.tile_size, p.overlap, p.max_tiles):
+            for tile in tiling.tile_grid(w, h, p.tile_size, p.overlap):
                 x0, y0, x1, y1 = tile
                 crop = np.ascontiguousarray(img[y0:y1, x0:x1])
                 for r in self._run(crop, conf):

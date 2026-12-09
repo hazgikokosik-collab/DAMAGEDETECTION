@@ -24,28 +24,13 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
+from .image_header import image_format
+
 CSV_FIELDS = [
     "id", "czas", "tryb", "zrodlo", "id_czesci", "decyzja", "liczba_wad", "maks_pewnosc", "prog",
     "model_plik", "model_sha256", "model_wersja", "szerokosc", "wysokosc", "czas_oceny_ms",
     "plik_oryginal", "plik_ramki", "plik_json", "nazwa_wgranego_pliku",
 ]
-
-
-# sygnatury formatów obrazów -> rozszerzenie (wgrany plik zapisujemy bajt w bajt, z właściwym rozszerzeniem)
-_MAGIC = [
-    (b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"), (b"BM", "bmp"),
-    (b"II*\x00", "tif"), (b"MM\x00*", "tif"),
-]
-
-
-def image_file_ext(data: bytes) -> Optional[str]:
-    """Rozszerzenie pliku obrazu rozpoznane po pierwszych bajtach; None, gdy format nieznany."""
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp"
-    for magic, ext in _MAGIC:
-        if data.startswith(magic):
-            return ext
-    return None
 
 
 def sanitize_part_id(part_id: str, max_len: int = 64) -> str:
@@ -57,7 +42,11 @@ def sanitize_part_id(part_id: str, max_len: int = 64) -> str:
 
 @dataclass
 class InspectionRecord:
+    """Wynik Oceny do zapisu. ``is_defect`` to Decyzja podjęta w Ocenie (``inspection.decide``) - zapis jej
+    nie wylicza, tylko przenosi do JSON, CSV i nazwy w wyniku."""
+
     detections: List[dict]
+    is_defect: bool
     threshold: float
     mode: str  # "zatrzymaj_i_ocen" | "wgrane_zdjecie"
     source: str  # "kamera" | "wgrane"
@@ -68,10 +57,6 @@ class InspectionRecord:
     inference_ms: float = 0.0
     upload_name: str = ""
     timestamp: datetime = field(default_factory=datetime.now)
-
-    @property
-    def is_defect(self) -> bool:
-        return len(self.detections) > 0
 
 
 class ResultStore:
@@ -110,7 +95,7 @@ class ResultStore:
 
         ``original_file``: bajty wgranego pliku - zapisywane bez zmian, jeśli format jest rozpoznany;
         inaczej (i dla klatek z kamery) oryginał jest kodowany z ``original`` w ``original_format``."""
-        file_ext = image_file_ext(original_file) if original_file else None
+        file_ext = image_format(original_file) if original_file else None
         with self._lock:
             part = sanitize_part_id(rec.part_id)
             rid = self._new_id(rec.timestamp, part)

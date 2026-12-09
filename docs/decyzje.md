@@ -120,3 +120,11 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
       jedna ścieżka: `evaluation.evaluate` (`Candidates.at` + `compute_metrics` + `best_threshold`).
     * Zostają świadomie (decyzja zespołu): ID części obowiązkowe (pkt 10) i domyślne scalanie kopii zdjęć
       w zbiorze Roboflow (pkt 1).
+22. **Za duże zdjęcie odrzucane z nagłówka, jedna reguła Decyzji** (druga recenzja kodu):
+    * wymiary wgranego pliku są czytane z nagłówka (`image_header.py`, czysty Python: JPEG, PNG, BMP, TIFF,
+      WEBP) i sprawdzane (`Inspector.check_image_size` -> `Detector.check_size`) **przed dekodowaniem** - zdjęcie
+      12000×12000 nie zajmuje już ~430 MB RAM ani czasu GPU, a Podgląd nie jest wstrzymywany. Ten sam limit
+      `Detector` sprawdza przed pierwszym przebiegiem modelu (klatka z kamery, ewaluacja);
+    * Decyzja (wada / brak wady) jest podejmowana w jednym miejscu - `inspection.decide`, w Ocenie zaraz po
+      detekcji z Progiem, bo dopiero wtedy wynik jest wiążący. Obraz z ramkami, JSON i CSV dostają gotową wartość
+      (`InspectionRecord.is_defect` jest polem, nie przeliczeniem). Podgląd używa tej samej funkcji.

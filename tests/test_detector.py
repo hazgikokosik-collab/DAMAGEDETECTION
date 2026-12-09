@@ -147,3 +147,18 @@ def test_load_detector_resolves_model_path_against_base_dir(tmp_path):
     with pytest.raises(FileNotFoundError) as e:
         load_detector(cfg)  # bez pliku: czytelny błąd zamiast próby pobrania wag przez Ultralytics
     assert str(tmp_path / "weights" / "brak.engine") in str(e.value)
+
+
+def test_size_limit_checked_before_any_model_pass():
+    from paintdefect.inference.tiling import TooManyTiles
+
+    be = FakeBackend()
+    det = Detector(be, imgsz=1280, tiling_params=TilingParams(max_tiles=4))
+    det.check_size(1280, 1280)  # jeden kafelek = tylko przejście całego obrazu
+    det.check_size(2000, 1500)  # 2 x 2 = 4 kafelki
+    with pytest.raises(TooManyTiles):
+        det.check_size(4032, 3040)  # 4 x 3 = 12 kafelków
+    with pytest.raises(TooManyTiles):
+        det.detect(np.zeros((3040, 4032, 3), np.uint8), mode="tiled")
+    assert be.calls == []  # także przejście całego obrazu nie ruszyło
+    assert det.detect(np.zeros((3040, 4032, 3), np.uint8), mode="fast") == []  # Podgląd bez limitu kafelków

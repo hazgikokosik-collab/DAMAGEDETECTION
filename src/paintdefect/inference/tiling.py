@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Sequence, Tuple
 
 from ..boxes import nms
 
@@ -46,6 +46,11 @@ def tile_starts(length: int, tile: int, overlap: float) -> List[int]:
     n = int(math.ceil((length - tile) / stride)) + 1
     span = length - tile
     return [int(round(i * span / (n - 1))) for i in range(n)]
+
+
+def tile_count(width: int, height: int, tile: int, overlap: float) -> int:
+    """Liczba kafelków siatki ``tile_grid`` - bez jej budowania (np. z samych wymiarów z nagłówka pliku)."""
+    return len(tile_starts(width, tile, overlap)) * len(tile_starts(height, tile, overlap))
 
 
 def tile_grid(width: int, height: int, tile: int, overlap: float) -> List[Tuple[int, int, int, int]]:
@@ -179,12 +184,3 @@ def merge_detections(
 
 def filter_conf(dets: List[RawDetection], conf: float) -> List[RawDetection]:
     return [d for d in dets if d.conf >= conf]
-
-
-def tile_offsets_for_image(width: int, height: int, tile: int, overlap: float,
-                           max_tiles: Optional[int] = None) -> List[Tuple[int, int, int, int]]:
-    grid = tile_grid(width, height, tile, overlap)
-    if max_tiles is not None and len(grid) > max_tiles:
-        raise TooManyTiles(f"Obraz {width}x{height} px dałby {len(grid)} kafelków (limit {max_tiles}). "
-                           "Zmniejsz zdjęcie albo zwiększ tiling.tile_size / max_tiles w configu.")
-    return grid
