@@ -69,8 +69,10 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
    bez detekcji i czytelny komunikat (ocena zwraca błąd 503).
 10. **ID części wymagane** przed oceną (`server.require_part_id: true`), bo wyniki muszą dać się przypisać
     do części. Znaki spoza `[0-9A-Za-z._-]` są zamieniane w nazwach plików (w JSON/CSV zostaje oryginał).
-11. **Zapis**: `results/RRRR-MM-DD/<id>_oryginal.jpg` (JPEG q=95; opcja PNG), `<id>_ramki.jpg`, `<id>.json`,
-    `results/log.csv`. Pliki zapisywane atomowo (plik tymczasowy + rename).
+11. **Zapis**: `results/RRRR-MM-DD/<id>_oryginal.<ext>`, `<id>_ramki.jpg`, `<id>.json`, `results/log.csv`.
+    Oryginał wgranego zdjęcia to plik **bajt w bajt** (jego format, z EXIF; rozpoznawany po sygnaturze
+    JPG/PNG/BMP/TIFF/WEBP). Klatka z kamery nie ma pliku źródłowego - zapisywana jako JPEG q=95 (opcja PNG).
+    Pliki zapisywane atomowo (plik tymczasowy + rename).
 12. **Serwer tylko na 127.0.0.1** - aplikacja jest obsługiwana z monitora Jetsona. Dostęp z sieci zakładu
     wymagałby uwierzytelniania (poza zakresem).
 13. **Kamera CSI**: domyślnie 4032×3040 przy 15 FPS (tryb pełnej rozdzielczości sterownika IMX477 na
@@ -105,3 +107,16 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
     Ultralytics, kafelkowanie i opcjonalny warmup. Używają go aplikacja i `scripts/evaluate.py` (ta podaje
     swoje opcje jako nadpisania configu). Zmiana zachowania: `evaluate.py` z nieistniejącym `--model` kończy
     się `FileNotFoundError` zamiast próby pobrania wag przez Ultralytics.
+21. **Poprawki po code review** (komentarz w PR):
+    * zdjęcie dające więcej kafelków niż `tiling.max_tiles` jest odrzucane z komunikatem (HTTP 400), wcześniej
+      kończyło się błędem 500 (`TooManyTiles` -> `InvalidInspection`);
+    * oryginał wgranego zdjęcia zapisywany bajt w bajt (pkt 11; decyzja zespołu do Q25);
+    * `check_jetson.sh`: tryb testu kamery ustawiany zmiennymi `CSI_WIDTH/CSI_HEIGHT/CSI_FPS`, wypisuje tryby
+      sterownika;
+    * `from __future__ import annotations` we wszystkich plikach Pythona poza `app/server.py`, identyfikatory
+      po angielsku;
+    * usunięty nieużywany kod (`boxes`: ios_matrix, clip_boxes, union_box, yolo_to_xyxy, xyxy_to_yolo;
+      `metrics`: threshold_sweep, filter_by_conf, metrics_dict_list; nieczytane pola). Przegląd progów liczy
+      jedna ścieżka: `evaluation.evaluate` (`Candidates.at` + `compute_metrics` + `best_threshold`).
+    * Zostają świadomie (decyzja zespołu): ID części obowiązkowe (pkt 10) i domyślne scalanie kopii zdjęć
+      w zbiorze Roboflow (pkt 1).

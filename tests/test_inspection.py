@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import threading
 
@@ -94,3 +96,22 @@ def test_busy_during_inspection_and_serialized(tmp_path):
         t.join(10)
     assert not insp.busy
     assert len(results) == 2 and len({r["id"] for r in results}) == 2
+
+
+def test_too_large_image_is_rejected_not_crashing(tmp_path):
+    det = Detector(FakeBackend(), imgsz=1280, conf_threshold=0.2)
+    det.tiling.max_tiles = 4  # 2000x1500 przy kafelku 1280 -> 4 kafelki; większy obraz przekroczy limit
+    insp = Inspector(det, ResultStore(tmp_path / "wyniki"))
+    with pytest.raises(InvalidInspection, match="za duże"):
+        insp.inspect(np.zeros((3040, 4032, 3), np.uint8), "P1", "wgrane")
+    assert not insp.busy and insp.store.recent(1) == []  # nic nie zapisano, Podgląd nie zablokowany
+    assert insp.inspect(scratch_image(), "P1")["decyzja"] == "wada"
+
+
+def test_upload_original_file_kept(tmp_path):
+    import cv2
+
+    img = scratch_image()
+    raw = cv2.imencode(".png", img)[1].tobytes()
+    res = make_inspector(tmp_path).inspect(img, "P1", "wgrane", "zdj.png", original_file=raw)
+    assert (tmp_path / "wyniki" / res["pliki"]["oryginal"]).read_bytes() == raw

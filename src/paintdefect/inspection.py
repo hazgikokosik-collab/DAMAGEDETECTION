@@ -6,7 +6,7 @@ Jedno wejście: ``Inspector.inspect(obraz, id_czesci, zrodlo)``. Moduł odpowiad
 2. jedna Ocena naraz + flaga ``busy`` (Podgląd na żywo pomija wtedy detekcję),
 3. detekcja w trybie kafelkowym z progiem z konfiguracji,
 4. obraz z ramkami i decyzją,
-5. zapis: oryginał, obraz z ramkami, JSON, wiersz w logu CSV (``ResultStore``).
+5. zapis: oryginał (wgrany plik bajt w bajt), obraz z ramkami, JSON, wiersz w logu CSV (``ResultStore``).
 
 Aplikacja webowa jest tylko adapterem: tłumaczy ``InvalidInspection`` -> HTTP 400,
 ``InspectionUnavailable`` -> HTTP 503.
@@ -22,6 +22,7 @@ import numpy as np
 
 from .drawing import draw_detections
 from .inference.detector import Detector
+from .inference.tiling import TooManyTiles
 from .storage import InspectionRecord, ResultStore
 
 MAX_PART_ID_LEN = 100
@@ -67,11 +68,13 @@ class Inspector:
         return pid
 
     def inspect(self, image: np.ndarray, part_id: Optional[str], source: str = "kamera",
-                upload_name: str = "") -> dict:
+                upload_name: str = "", original_file: Optional[bytes] = None) -> dict:
         """Wiążąca Ocena obrazu. Zwraca zapisany wynik (słownik jak w pliku JSON, z polem ``pliki``).
 
         ``source``: ``"kamera"`` (Zatrzymaj i oceń) albo ``"wgrane"`` (wgrane zdjęcie). Obraz nie jest
         modyfikowany. Wywołania są serializowane - druga Ocena czeka na zakończenie pierwszej.
+        ``original_file``: bajty wgranego pliku - zapisywane jako oryginał bez ponownego kodowania (z EXIF).
+        Za duży obraz (więcej kafelków niż ``tiling.max_tiles``) -> ``InvalidInspection``.
         """
         if source not in SOURCES:
             raise ValueError(f"Nieznane źródło oceny: {source!r} (dozwolone: {sorted(SOURCES)})")
@@ -86,6 +89,8 @@ class Inspector:
                 t0 = time.perf_counter()
                 dets = self.detector.detect(image, mode="tiled", blocking=True) or []
                 ms = (time.perf_counter() - t0) * 1000.0
+            except TooManyTiles as e:
+                raise InvalidInspection(f"Zdjęcie jest za duże do oceny. {e}") from e
             finally:
                 self._busy.clear()
             annotated = draw_detections(image, dets, decision=bool(dets))
@@ -102,4 +107,4 @@ class Inspector:
                 inference_ms=ms,
                 upload_name=upload_name,
             )
-            return self.store.save(image, annotated, rec)
+            return self.store.save(image, annotated, rec, original_file)

@@ -22,7 +22,11 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from ..boxes import nms
 
-SIDES = ("left", "top", "right", "bottom")
+
+class TooManyTiles(ValueError):
+    """Obraz dałby więcej kafelków niż ``max_tiles`` (ochrona przed bardzo długą Oceną)."""
+
+
 OPPOSITE = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
 
 
@@ -181,5 +185,6 @@ def tile_offsets_for_image(width: int, height: int, tile: int, overlap: float,
                            max_tiles: Optional[int] = None) -> List[Tuple[int, int, int, int]]:
     grid = tile_grid(width, height, tile, overlap)
     if max_tiles is not None and len(grid) > max_tiles:
-        raise ValueError(f"Za dużo kafelków ({len(grid)} > {max_tiles}) - zwiększ tile_size albo zmniejsz obraz.")
+        raise TooManyTiles(f"Obraz {width}x{height} px dałby {len(grid)} kafelków (limit {max_tiles}). "
+                           "Zmniejsz zdjęcie albo zwiększ tiling.tile_size / max_tiles w configu.")
     return grid

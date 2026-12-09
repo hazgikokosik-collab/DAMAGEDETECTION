@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import csv
 import json
 
@@ -55,3 +57,19 @@ def test_png_original(tmp_path):
     img = np.zeros((8, 8, 3), np.uint8)
     d = store.save(img, img, _rec([]))
     assert d["pliki"]["oryginal"].endswith(".png")
+
+
+def test_uploaded_original_saved_byte_for_byte(tmp_path):
+    import cv2
+
+    store = ResultStore(tmp_path / "res", original_format="jpg")
+    img = np.zeros((48, 64, 3), np.uint8)
+    for ext in (".png", ".jpg", ".bmp", ".tif"):
+        ok, buf = cv2.imencode(ext, img)
+        raw = buf.tobytes() + b"EXIF-i-inne-dane-pliku" if ext == ".jpg" else buf.tobytes()
+        d = store.save(img, img, _rec([]), original_file=raw)
+        p = tmp_path / "res" / d["pliki"]["oryginal"]
+        assert p.suffix == {".tif": ".tif"}.get(ext, ext) and p.read_bytes() == raw
+    # nieznany format -> oryginał kodowany wg configu (jak klatka z kamery)
+    d = store.save(img, img, _rec([]), original_file=b"????")
+    assert d["pliki"]["oryginal"].endswith("_oryginal.jpg")

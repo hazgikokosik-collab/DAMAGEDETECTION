@@ -25,7 +25,7 @@ tiling:                  # tryb "Zatrzymaj i oceń" i wgrane zdjęcia
   fuse_ios: 0.6          # łącz ramki, gdy przecięcie / pole mniejszej >= tej wartości
   edge_margin: 8         # [px] ramka bliżej krawędzi kafelka = "ucięta" (kandydat do łączenia na szwie)
   seam_tol: 2            # [px] tolerancja przecięcia fragmentów na szwie
-  max_tiles: 64
+  max_tiles: 64          # więcej kafelków = zdjęcie za duże -> Ocena odrzucona z komunikatem (HTTP 400)
 
 live:
   enabled: true
@@ -56,7 +56,7 @@ storage:
   results_dir: results   # zapis: oryginał, obraz z ramkami, JSON, log CSV
   csv_name: log.csv
   jpeg_quality: 95
-  original_format: jpg   # jpg | png (png = bezstratnie, ale ok. 20 MB na zdjęcie 12 Mpx)
+  original_format: jpg   # klatki z kamery: jpg | png (png = bezstratnie, ok. 20 MB na 12 Mpx); wgrany plik - bez zmian
 
 server:
   host: 127.0.0.1        # tylko lokalnie (monitor podłączony do Jetsona)

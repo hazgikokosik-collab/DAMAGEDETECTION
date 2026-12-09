@@ -138,10 +138,10 @@ class AppState:
 
 def _with_urls(d: dict) -> dict:
     out = dict(d)
-    pliki = d.get("pliki") or {
+    files = d.get("pliki") or {
         "oryginal": d.get("plik_oryginal", ""), "ramki": d.get("plik_ramki", ""), "json": d.get("plik_json", "")
     }
-    out["url"] = {k: f"/wyniki/{v}" for k, v in pliki.items() if v}
+    out["url"] = {k: f"/wyniki/{v}" for k, v in files.items() if v}
     return out
 
 
@@ -185,12 +185,13 @@ def create_app(cfg: AppConfig, detector: Optional[Detector] = None, camera: Opti
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.mount("/wyniki", StaticFiles(directory=str(store.root)), name="wyniki")
 
-    def _inspect(image_or_loader, part_id: Optional[str], source: str, upload_name: str = "") -> dict:
-        """Adapter: błędy Oceny -> kody HTTP. ``image_or_loader`` jest wołane dopiero po sprawdzeniu ID."""
+    def _inspect(load_image, part_id: Optional[str], source: str, upload_name: str = "") -> dict:
+        """Adapter: błędy Oceny -> kody HTTP. ``load_image() -> (obraz, bajty_pliku|None)`` jest wołane
+        dopiero po sprawdzeniu ID części."""
         try:
             pid = inspector.check_part_id(part_id)
-            image = image_or_loader()
-            return _with_urls(inspector.inspect(image, pid, source, upload_name))
+            image, original_file = load_image()
+            return _with_urls(inspector.inspect(image, pid, source, upload_name, original_file))
         except InvalidInspection as e:
             raise HTTPException(400, str(e)) from e
         except InspectionUnavailable as e:
@@ -224,7 +225,7 @@ def create_app(cfg: AppConfig, detector: Optional[Detector] = None, camera: Opti
             frame, _, _ = camera.latest()
             if frame is None:
                 raise HTTPException(409, "Brak klatki z kamery.")
-            return frame.copy()
+            return frame.copy(), None
 
         return _inspect(frozen_frame, part_id, "kamera")
 
@@ -238,7 +239,7 @@ def create_app(cfg: AppConfig, detector: Optional[Detector] = None, camera: Opti
             img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
             if img is None:
                 raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF).")
-            return img
+            return img, raw
 
         return _inspect(decoded_upload, part_id, "wgrane", file.filename or "")
 

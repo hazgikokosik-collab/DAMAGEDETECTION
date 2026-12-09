@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import time
 
 import numpy as np
@@ -92,9 +94,17 @@ def test_app_with_video_source_and_fake_model(tmp_path):
         w = up["wykrycia"][0]
         assert (w["x1"], w["y1"], w["x2"], w["y2"]) == pytest.approx((300, 600, 1700, 640), abs=1)
         assert up["nazwa_wgranego_pliku"] == "x.png"
+        assert (tmp_path / "results" / up["pliki"]["oryginal"]).read_bytes() == buf.tobytes()  # bajt w bajt
 
         r = c.post("/api/upload", data={"part_id": "P003"}, files={"file": ("x.txt", b"nie obraz", "text/plain")})
         assert r.status_code == 400
+
+        # za duże zdjęcie (więcej kafelków niż tiling.max_tiles) -> 400 z komunikatem, nie 500
+        import cv2
+
+        big = cv2.imencode(".png", np.zeros((12000, 12000, 3), np.uint8))[1].tobytes()
+        r = c.post("/api/upload", data={"part_id": "P004"}, files={"file": ("duze.png", big, "image/png")})
+        assert r.status_code == 400 and "za duże" in r.json()["detail"]
 
         hist = c.get("/api/results?limit=5").json()
         assert [h["id_czesci"] for h in hist] == ["P002", "P001"]

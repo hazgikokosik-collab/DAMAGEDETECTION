@@ -1,7 +1,8 @@
 """Zapis wyników oceny (tryb "Zatrzymaj i oceń" i wgrane zdjęcia).
 
 Dla każdej oceny zapisywane są:
-    results/RRRR-MM-DD/<id>_oryginal.jpg   - oryginalny obraz (pełna rozdzielczość)
+    results/RRRR-MM-DD/<id>_oryginal.<ext> - oryginał w pełnej rozdzielczości: wgrany plik bajt w bajt
+                                             (jego format, z EXIF), klatka z kamery jako jpg|png (config)
     results/RRRR-MM-DD/<id>_ramki.jpg      - obraz z ramkami i decyzją
     results/RRRR-MM-DD/<id>.json           - ramki, pewności, decyzja, próg, model (plik + sha256 + wersja),
                                              znacznik czasu, tryb, ID części
@@ -28,6 +29,23 @@ CSV_FIELDS = [
     "model_plik", "model_sha256", "model_wersja", "szerokosc", "wysokosc", "czas_oceny_ms",
     "plik_oryginal", "plik_ramki", "plik_json", "nazwa_wgranego_pliku",
 ]
+
+
+# sygnatury formatów obrazów -> rozszerzenie (wgrany plik zapisujemy bajt w bajt, z właściwym rozszerzeniem)
+_MAGIC = [
+    (b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"), (b"BM", "bmp"),
+    (b"II*\x00", "tif"), (b"MM\x00*", "tif"),
+]
+
+
+def image_file_ext(data: bytes) -> Optional[str]:
+    """Rozszerzenie pliku obrazu rozpoznane po pierwszych bajtach; None, gdy format nieznany."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    for magic, ext in _MAGIC:
+        if data.startswith(magic):
+            return ext
+    return None
 
 
 def sanitize_part_id(part_id: str, max_len: int = 64) -> str:
@@ -79,12 +97,20 @@ class ResultStore:
         ok, buf = cv2.imencode(path.suffix, img, params)
         if not ok:
             raise RuntimeError(f"Nie udało się zakodować {path.name}")
+        self._write_bytes(path, buf.tobytes())
+
+    def _write_bytes(self, path: Path, data: bytes) -> None:
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_bytes(buf.tobytes())
+        tmp.write_bytes(data)
         os.replace(tmp, path)
 
-    def save(self, original: np.ndarray, annotated: np.ndarray, rec: InspectionRecord) -> dict:
-        """Zapisuje pliki i wiersz CSV. Zwraca słownik JSON zapisany na dysku (z polami ścieżek)."""
+    def save(self, original: np.ndarray, annotated: np.ndarray, rec: InspectionRecord,
+             original_file: Optional[bytes] = None) -> dict:
+        """Zapisuje pliki i wiersz CSV. Zwraca słownik JSON zapisany na dysku (z polami ścieżek).
+
+        ``original_file``: bajty wgranego pliku - zapisywane bez zmian, jeśli format jest rozpoznany;
+        inaczej (i dla klatek z kamery) oryginał jest kodowany z ``original`` w ``original_format``."""
+        file_ext = image_file_ext(original_file) if original_file else None
         with self._lock:
             part = sanitize_part_id(rec.part_id)
             rid = self._new_id(rec.timestamp, part)
@@ -95,10 +121,13 @@ class ResultStore:
             while (day_dir / f"{rid}.json").exists():
                 n += 1
                 rid = f"{self._new_id(rec.timestamp, part)}-{n}"
-            p_orig = day_dir / f"{rid}_oryginal.{self.original_format}"
+            p_orig = day_dir / f"{rid}_oryginal.{file_ext or self.original_format}"
             p_ann = day_dir / f"{rid}_ramki.jpg"
             p_json = day_dir / f"{rid}.json"
-            self._write_image(p_orig, original)
+            if file_ext:
+                self._write_bytes(p_orig, original_file)
+            else:
+                self._write_image(p_orig, original)
             self._write_image(p_ann, annotated)
             rel = lambda p: p.relative_to(self.root).as_posix()  # noqa: E731
             max_conf = max((float(d["conf"]) for d in rec.detections), default=0.0)
