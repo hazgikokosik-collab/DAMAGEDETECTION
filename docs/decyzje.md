@@ -128,3 +128,8 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
     * Decyzja (wada / brak wady) jest podejmowana w jednym miejscu - `inspection.decide`, w Ocenie zaraz po
       detekcji z Progiem, bo dopiero wtedy wynik jest wiążący. Obraz z ramkami, JSON i CSV dostają gotową wartość
       (`InspectionRecord.is_defect` jest polem, nie przeliczeniem). Podgląd używa tej samej funkcji.
+23. **Orientacja z EXIF w ewaluacji**: rozmiar do przeliczenia ramek GT był czytany bez obrotu z EXIF
+    (`IMREAD_UNCHANGED`), a obraz dla modelu z obrotem - dla zdjęć z telefonu (znacznik Orientation) GT i wykrycia
+    były w różnych układach (poprawne wykrycie = pominięta wada + fałszywy alarm). Teraz jeden odczyt
+    `evaluation.read_image` z orientacją z EXIF - tak jak widać zdjęcie w CVAT, przy treningu Ultralytics
+    i przy wgrywaniu w aplikacji. Pozostałe odczyty (kafelki, remap, aplikacja) już stosowały EXIF.

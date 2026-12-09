@@ -22,6 +22,15 @@ from .metrics import Metrics, best_threshold, compute_metrics, default_threshold
 log = logging.getLogger(__name__)
 
 
+def read_image(path: Path):
+    """Jedyny odczyt zdjęcia w ewaluacji. Obraz w orientacji z EXIF (tak, jak go widać i oznacza się w CVAT,
+    tak samo jak przy treningu Ultralytics i wgrywaniu w aplikacji) - ramki GT i wykrycia są wtedy w tym
+    samym układzie współrzędnych."""
+    import cv2
+
+    return cv2.imread(str(path), cv2.IMREAD_COLOR)
+
+
 @dataclass
 class EvalItem:
     image: Path
@@ -31,11 +40,9 @@ class EvalItem:
 
 def load_split(dataset_dir: Path, split: str = "test") -> List[EvalItem]:
     """Wczytuje obrazy i ramki GT (wszystkie klasy traktowane jako wada - zbiór po remapie)."""
-    import cv2
-
     items = []
     for smp in YoloDataset(dataset_dir).samples(split):
-        img = cv2.imread(str(smp.image), cv2.IMREAD_UNCHANGED)
+        img = read_image(smp.image)
         if img is None:
             log.warning("Pomijam nieczytelny plik %s", smp.image)
             continue
@@ -47,10 +54,8 @@ def load_split(dataset_dir: Path, split: str = "test") -> List[EvalItem]:
 
 
 def collect_candidates(detector: Detector, items: Sequence[EvalItem], mode: str, conf_floor: float = 0.01) -> None:
-    import cv2
-
     for i, it in enumerate(items, 1):
-        img = cv2.imread(str(it.image))
+        img = read_image(it.image)
         it.candidates = detector.candidates(img, mode, floor=conf_floor)
         if i % 20 == 0:
             log.info("  %d / %d obrazów", i, len(items))
