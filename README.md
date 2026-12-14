@@ -55,6 +55,7 @@ scripts/
   evaluate.py               recall wad, FP/obraz, przegląd progów, mAP
   run_app.py                uruchomienie aplikacji
   check_jetson.sh           diagnostyka Jetsona i kamery
+  benchmark_app.py          test folderu zdjęć na działającej aplikacji: czas reakcji i błędy
 tests/                      testy pytest (bez GPU, kamery, sieci i wag)
 docs/                       dokumentacja
 pakiet_lakier_v2.zip        wcześniejszy pakiet (audyt zbioru, oczyszczone dane, model próbny 4-klasowy)
@@ -139,6 +140,9 @@ python3 scripts/run_app.py
 
 Przeglądarka na monitorze Jetsona: <http://127.0.0.1:8000>. Gdy kamera nie działa, aplikacja i tak
 startuje - w trybie „tylko wgrywanie zdjęć” z komunikatem.
+
+Test całego folderu na działającej aplikacji (czas reakcji, pominięte wady, fałszywe alarmy):
+`python3 scripts/benchmark_app.py --data <zbiór lub folder zdjęć>` - szczegóły w `docs/jetson.md` (7a).
 
 ## Praca na PC bez kamery i bez Jetsona
 

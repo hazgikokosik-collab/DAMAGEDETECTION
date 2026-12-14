@@ -103,6 +103,24 @@ Na monitorze Jetsona otwórz przeglądarkę: `http://127.0.0.1:8000`.
 Bez kamery (np. przy problemach ze sterownikiem): `python3 scripts/run_app.py --source none` (tylko
 wgrywanie zdjęć) albo `--source usb --usb-index 0`.
 
+## 7a. Test całego folderu: czas reakcji i jak często się myli
+
+Przy działającej aplikacji (w drugim terminalu) `scripts/benchmark_app.py` wgrywa po kolei wszystkie zdjęcia
+z folderu (tak jak operator) i podsumowuje czas odpowiedzi oraz - gdy są etykiety - błędy Decyzji
+(pominięte wady, fałszywe alarmy) i recall wad (IoU >= 0,3).
+
+```bash
+unzip -q -o pakiet_lakier_v2.zip 'dane_v1_bez_scalania/*' -d datasets/
+python3 scripts/benchmark_app.py --data datasets/dane_v1_bez_scalania --split test
+```
+
+* `dane_v1_bez_scalania/test` (32 zdjęcia) to zbiór, którego model próbny NIE widział przy treningu.
+* Zdjęcia Roboflow mają 640×640 - to mierzy szybkość modelu, ale nie czas Oceny pełnej klatki z kamery
+  (12 Mpx = 12 kafelków + przejście całości). Czas dla prawdziwych zdjęć: folder zdjęć z kamery, np.
+  `python3 scripts/benchmark_app.py --data ~/zdjecia_testowe` (bez etykiet = tylko czas).
+* Każde zdjęcie jest zapisywane jak zwykła Ocena (ID części `TEST-...`). Wynik dla każdego zdjęcia:
+  `runs/benchmark/<data>.csv`.
+
 ## 8. Autostart (przykład)
 
 `/etc/systemd/system/lakier.service`:
