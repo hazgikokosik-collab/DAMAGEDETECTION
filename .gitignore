@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Dane, przebiegi treningu, wagi, wyniki aplikacji
+/datasets/
+/data/
+/runs/
+/weights/
+/results/
+/logs/
+*.pt
+*.engine
+*.onnx
+*.trt
+*.cache
+
+# Lokalne nadpisania konfiguracji
+configs/*.local.yaml
+.env

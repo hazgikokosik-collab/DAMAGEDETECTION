@@ -1,0 +1,65 @@
+# Konfiguracja aplikacji stanowiska kontroli (Jetson).
+# Ścieżki względne liczone są od głównego folderu repozytorium.
+# Plik edytuje doktorant - operator NIE zmienia progu (widzi go w UI tylko do odczytu).
+
+model:
+  # .engine (TensorRT, zbudowany NA TYM Jetsonie - scripts/export_tensorrt.py) albo .pt (wolniej)
+  path: weights/best.engine
+  imgsz: 1280            # musi być taki sam jak przy eksporcie silnika TensorRT
+  device: 0              # 0 = GPU; null = automatycznie; "cpu" na PC bez GPU
+  half: true
+  # STAŁY, niski próg pewności (priorytet: nie przegapić wady). Ustalany przez
+  # scripts/evaluate.py --sweep (najwyższy próg, przy którym recall wad >= 95%).
+  conf_threshold: 0.10
+  iou: 0.5               # NMS wewnątrz modelu
+  # Klasy modelu liczone jako wada. null = wszystkie. Dla starego modelu 4-klasowego
+  # (model_probny_yolov8n_cpu.pt) wpisz: [scratch, runs]
+  defect_classes: null
+  version: ""            # opis wersji modelu zapisywany w wynikach, np. "E4_2026-12-10"
+
+tiling:                  # tryb "Zatrzymaj i oceń" i wgrane zdjęcia
+  tile_size: 1280
+  overlap: 0.2           # 20 % zakładki
+  full_pass: true        # dodatkowe przejście całego obrazu pomniejszonego do imgsz
+  nms_iou: 0.5           # NMS niezależne od klasy po zebraniu wykryć z kafelków
+  fuse_ios: 0.6          # łącz ramki, gdy przecięcie / pole mniejszej >= tej wartości
+  edge_margin: 8         # [px] ramka bliżej krawędzi kafelka = "ucięta" (kandydat do łączenia na szwie)
+  seam_tol: 2            # [px] tolerancja przecięcia fragmentów na szwie
+  max_tiles: 64          # więcej kafelków = zdjęcie za duże -> Ocena odrzucona z komunikatem (HTTP 400)
+
+live:
+  enabled: true
+  target_fps: 10
+  jpeg_quality: 75
+  stream_max_width: 1280 # szerokość obrazu w podglądzie MJPEG (oszczędza CPU)
+
+camera:
+  source: csi            # csi | usb | video | none
+  open_timeout_s: 5
+  csi:                   # Arducam B0249 (IMX477) przez nvarguscamerasrc
+    sensor_id: 0
+    width: 4032          # tryb pełnej rozdzielczości sterownika IMX477 na Jetsonie
+    height: 3040
+    fps: 15
+    flip_method: 0       # 0 = bez obrotu, 2 = obrót o 180°
+  usb:                   # kamera UVC (np. Arducam B0280); 0 = domyślne ustawienia kamery
+    index: 0
+    width: 0
+    height: 0
+    fps: 0
+  video:                 # plik wideo albo folder ze zdjęciami (praca na PC bez kamery)
+    path: samples
+    fps: 10
+    loop: true
+
+storage:
+  results_dir: results   # zapis: oryginał, obraz z ramkami, JSON, log CSV
+  csv_name: log.csv
+  jpeg_quality: 95
+  original_format: jpg   # klatki z kamery: jpg | png (png = bezstratnie, ok. 20 MB na 12 Mpx); wgrany plik - bez zmian
+
+server:
+  host: 127.0.0.1        # tylko lokalnie (monitor podłączony do Jetsona)
+  port: 8000
+  require_part_id: true  # ocena wymaga wpisania ID części
+  max_upload_mb: 60

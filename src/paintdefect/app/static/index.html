@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kontrola lakieru</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>Kontrola lakieru <span class="sub">wykrywanie wad</span></h1>
+  <div class="meta">
+    <span>Próg pewności: <b id="threshold">–</b> <small>(stały, z pliku konfiguracji)</small></span>
+    <span>Model: <b id="model-name">–</b></span>
+    <span>Kamera: <b id="camera-desc">–</b></span>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden" role="alert"></div>
+
+<main class="layout">
+  <section class="panel live-panel">
+    <div class="panel-head">
+      <h2>Podgląd na żywo</h2>
+      <div id="live-indicator" class="indicator neutral">–</div>
+    </div>
+    <div class="live-wrap">
+      <img id="live" alt="Podgląd z kamery">
+      <div id="live-off" class="live-off hidden">Brak podglądu z kamery.<br>Można oceniać wgrane zdjęcia.</div>
+    </div>
+    <div class="live-foot">
+      <span id="live-fps">– FPS</span>
+      <span class="hint">Podgląd jest orientacyjny i nie jest zapisywany. Wiążąca jest ocena „Zatrzymaj i oceń”.</span>
+    </div>
+
+    <form id="eval-form" class="controls" autocomplete="off">
+      <label for="part-id">ID części</label>
+      <input id="part-id" name="part_id" type="text" maxlength="100" placeholder="np. P017" autofocus>
+      <button id="btn-freeze" type="submit" class="primary">Zatrzymaj i oceń</button>
+    </form>
+    <form id="upload-form" class="controls upload">
+      <label for="file">Wgraj zdjęcie</label>
+      <input id="file" name="file" type="file" accept="image/*">
+      <button id="btn-upload" type="submit">Oceń zdjęcie</button>
+    </form>
+    <div id="busy" class="busy hidden">Trwa ocena w pełnej rozdzielczości…</div>
+  </section>
+
+  <section class="panel result-panel">
+    <div class="panel-head">
+      <h2>Wynik oceny</h2>
+      <div id="decision" class="decision neutral">brak oceny</div>
+    </div>
+    <div id="result-meta" class="result-meta"></div>
+    <a id="result-link" target="_blank" rel="noopener"><img id="result-img" alt="" class="hidden"></a>
+    <table class="boxes">
+      <thead><tr><th>#</th><th>Pewność</th><th>Ramka (x1, y1, x2, y2) [px]</th></tr></thead>
+      <tbody id="box-list"></tbody>
+    </table>
+  </section>
+
+  <section class="panel history-panel">
+    <h2>Ostatnie oceny</h2>
+    <table class="history">
+      <thead><tr><th>Czas</th><th>ID części</th><th>Tryb</th><th>Decyzja</th><th>Wady</th><th></th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+  </section>
+
+  <section class="panel test-panel">
+    <div class="panel-head">
+      <h2>Test folderu</h2>
+      <span class="hint">Czas reakcji i jak często model się myli. Zdjęcia testowe NIE są zapisywane w historii ocen.</span>
+    </div>
+    <div class="test-controls">
+      <label for="test-dir">Folder</label>
+      <input id="test-dir" type="file" webkitdirectory directory multiple>
+      <label for="test-split" id="test-split-label" class="hidden">Podział</label>
+      <select id="test-split" class="hidden"></select>
+      <button id="btn-test-start" type="button" class="primary" disabled>Start testu</button>
+      <button id="btn-test-stop" type="button" class="hidden">Zatrzymaj</button>
+      <button id="btn-test-csv" type="button" class="hidden">Pobierz CSV</button>
+    </div>
+    <div id="test-info" class="result-meta">Wybierz folder ze zdjęciami. Jeśli ma etykiety YOLO
+      (<code>labels/*.txt</code> i <code>data.yaml</code>, np. eksport Roboflow albo CVAT), aplikacja policzy też
+      pominięte wady i fałszywe alarmy.</div>
+    <progress id="test-progress" class="hidden" value="0" max="1"></progress>
+    <pre id="test-summary" class="test-summary hidden"></pre>
+    <table class="history test-table hidden" id="test-table">
+      <thead><tr><th>#</th><th>Zdjęcie</th><th>Czas [s]</th><th>Decyzja</th><th>Ramki</th><th>Wady (etykieta)</th>
+        <th>Trafione</th><th>Wynik</th><th></th></tr></thead>
+      <tbody id="test-rows"></tbody>
+    </table>
+  </section>
+</main>
+
+<div id="viewer" class="viewer hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-title">
+  <div class="viewer-box">
+    <div class="viewer-head">
+      <div><b id="viewer-title"></b> <span id="viewer-meta" class="hint"></span></div>
+      <div class="viewer-btns">
+        <label><input type="checkbox" id="viewer-show-pred" checked> ramki modelu</label>
+        <label><input type="checkbox" id="viewer-show-gt" checked> wady z etykiety</label>
+        <button type="button" id="viewer-prev" title="Poprzednie (←)">←</button>
+        <button type="button" id="viewer-next" title="Następne (→)">→</button>
+        <button type="button" id="viewer-save">Zapisz obraz</button>
+        <button type="button" id="viewer-close" title="Zamknij (Esc)">Zamknij</button>
+      </div>
+    </div>
+    <div class="viewer-canvas-wrap"><canvas id="viewer-canvas"></canvas></div>
+    <div class="legend">
+      <span><i class="lg pred-ok"></i>ramka modelu trafiająca wadę</span>
+      <span><i class="lg pred-fp"></i>ramka modelu bez wady (fałszywa)</span>
+      <span><i class="lg gt-hit"></i>wada z etykiety - znaleziona</span>
+      <span><i class="lg gt-miss"></i>wada z etykiety - POMINIĘTA</span>
+    </div>
+  </div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
