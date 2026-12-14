@@ -26,6 +26,6 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
       - name: Składnia skryptu bash
-        run: bash -n scripts/check_jetson.sh
+        run: for f in scripts/*.sh; do bash -n "$f"; done
       - name: Testy
         run: pytest -q

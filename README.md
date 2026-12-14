@@ -56,6 +56,8 @@ scripts/
   run_app.py                uruchomienie aplikacji
   check_jetson.sh           diagnostyka Jetsona i kamery
   benchmark_app.py          test folderu zdjęć na działającej aplikacji: czas reakcji i błędy
+  start_app.sh, stop_app.sh uruchomienie / zatrzymanie aplikacji (używane przez skrót na pulpicie)
+  install_desktop.sh        skróty „Kontrola lakieru” na pulpicie i w menu
 tests/                      testy pytest (bez GPU, kamery, sieci i wag)
 docs/                       dokumentacja
 pakiet_lakier_v2.zip        wcześniejszy pakiet (audyt zbioru, oczyszczone dane, model próbny 4-klasowy)
@@ -138,7 +140,8 @@ python3 scripts/export_tensorrt.py --model weights/wada_yolo11s_1280_best.pt --i
 python3 scripts/run_app.py
 ```
 
-Przeglądarka na monitorze Jetsona: <http://127.0.0.1:8000>. Gdy kamera nie działa, aplikacja i tak
+Przeglądarka na monitorze Jetsona: <http://127.0.0.1:8000>. Skrót na pulpicie (start + zatrzymanie):
+`bash scripts/install_desktop.sh` - szczegóły w `docs/jetson.md` (7b). Gdy kamera nie działa, aplikacja i tak
 startuje - w trybie „tylko wgrywanie zdjęć” z komunikatem.
 
 Test całego folderu na działającej aplikacji (czas reakcji, pominięte wady, fałszywe alarmy):

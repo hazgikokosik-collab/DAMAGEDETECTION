@@ -132,6 +132,25 @@ python3 scripts/benchmark_app.py --data datasets/dane_v1_bez_scalania --split te
 * Każde zdjęcie jest zapisywane jak zwykła Ocena (ID części `TEST-...`). Wynik dla każdego zdjęcia:
   `runs/benchmark/<data>.csv`.
 
+## 7b. Skrót na pulpicie
+
+Raz, w terminalu (z opcjami, z jakimi ma startować aplikacja):
+
+```bash
+bash scripts/install_desktop.sh --config configs/app_probny.yaml --source none
+```
+
+Na pulpicie (i w menu aplikacji) pojawią się dwie ikony:
+
+* **Kontrola lakieru** - uruchamia aplikację, jeśli jeszcze nie działa (powiadomienie „Uruchamiam aplikację…”,
+  pierwszy start do minuty), i otwiera ją w osobnym oknie przeglądarki. Ponowne kliknięcie tylko otwiera okno.
+* **Kontrola lakieru - zatrzymaj** - zatrzymuje aplikację.
+
+Gdy po kliknięciu nic się nie dzieje albo ikona ma krzyżyk: prawy przycisk na ikonie → „Zezwól na
+uruchamianie”. Błąd startu pokazuje okienko z komunikatem; log: `logs/app.log`. Inne opcje (np. kamera zamiast
+`--source none`) - uruchom `install_desktop.sh` ponownie z nowymi opcjami. Skrypty działają też z terminala:
+`bash scripts/start_app.sh ...`, `bash scripts/stop_app.sh`.
+
 ## 8. Autostart (przykład)
 
 `/etc/systemd/system/lakier.service`:

@@ -15,6 +15,7 @@ dist/
 /runs/
 /weights/
 /results/
+/logs/
 *.pt
 *.engine
 *.onnx
