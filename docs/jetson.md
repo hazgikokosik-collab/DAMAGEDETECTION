@@ -105,6 +105,14 @@ wgrywanie zdjęć) albo `--source usb --usb-index 0`.
 
 ## 7a. Test całego folderu: czas reakcji i jak często się myli
 
+**W aplikacji webowej:** panel „Test folderu” na dole strony. Wybierz folder (np. wypakowany
+`datasets/dane_v1_bez_scalania` - zbiór z podziałami: wybierz `test`), kliknij „Start testu”. Na żywo widać czas
+i Decyzję dla każdego zdjęcia, na końcu podsumowanie (czas reakcji, pominięte wady, fałszywe alarmy, recall wad)
+i przycisk „Pobierz CSV”. Zdjęcia testowe NIE są zapisywane w historii ocen. Etykiety (`labels/*.txt` +
+`data.yaml` albo `obj.names`) są opcjonalne - bez nich test mierzy tylko czas.
+
+**Z terminala** (to samo, ale każde zdjęcie zapisywane jak zwykła Ocena z ID `TEST-...`):
+
 Przy działającej aplikacji (w drugim terminalu) `scripts/benchmark_app.py` wgrywa po kolei wszystkie zdjęcia
 z folderu (tak jak operator) i podsumowuje czas odpowiedzi oraz - gdy są etykiety - błędy Decyzji
 (pominięte wady, fałszywe alarmy) i recall wad (IoU >= 0,3).

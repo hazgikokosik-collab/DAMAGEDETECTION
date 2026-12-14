@@ -133,3 +133,9 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
     były w różnych układach (poprawne wykrycie = pominięta wada + fałszywy alarm). Teraz jeden odczyt
     `evaluation.read_image` z orientacją z EXIF - tak jak widać zdjęcie w CVAT, przy treningu Ultralytics
     i przy wgrywaniu w aplikacji. Pozostałe odczyty (kafelki, remap, aplikacja) już stosowały EXIF.
+24. **Test folderu w aplikacji webowej** (prośba zespołu): panel „Test folderu” - przeglądarka wybiera folder
+    (`webkitdirectory`), wysyła zdjęcia po kolei do `/api/test/image` i mierzy czas każdego żądania;
+    `/api/test/score` porównuje wyniki z etykietami YOLO tym samym kodem co `scripts/benchmark_app.py`
+    (`benchmark.run`). Ocena testowa (`Inspector.trial_inspect`) to ta sama ścieżka co Ocena (limit rozmiaru
+    z nagłówka, detekcja kafelkowa, Próg, `decide`), ale bez ID części i **bez zapisu** - decyzja zespołu,
+    żeby testy nie mieszały się z ocenami operatora. Wynik do pobrania jako CSV.

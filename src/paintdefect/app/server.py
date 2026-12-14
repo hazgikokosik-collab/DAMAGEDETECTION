@@ -7,7 +7,9 @@ Funkcje:
   klatki NIE są zapisywane),
 * pole ID części i przycisk "Zatrzymaj i oceń" (sama Ocena: ``paintdefect.inspection``; tu tylko adapter HTTP),
 * wgrywanie zdjęcia (ta sama ścieżka co "Zatrzymaj i oceń"),
-* panel wyniku i lista ostatnich ocen.
+* panel wyniku i lista ostatnich ocen,
+* Test folderu: przeglądarka wysyła zdjęcia z wybranego folderu do ``/api/test/image`` (Ocena testowa, bez
+  zapisu), a ``/api/test/score`` liczy czas i trafność względem etykiet (``paintdefect.benchmark``).
 
 Dostęp do GPU jest serializowany w ``Detector``: pętla podglądu nie czeka na GPU, tylko pomija
 klatkę, gdy trwa ocena.
@@ -20,12 +22,15 @@ import logging
 import threading
 import time
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 import numpy as np
+from pydantic import BaseModel
 
 from .. import __version__
+from ..benchmark import Entry, score, summary
 from ..camera import Camera, make_source
 from ..config import AppConfig
 from ..image_header import image_size
@@ -137,6 +142,19 @@ class AppState:
         self.camera.stop()
 
 
+class FolderTestEntry(BaseModel):
+    name: str  # ścieżka względna w wybranym folderze
+    result: dict  # odpowiedź /api/test/image
+    czas_s: float  # czas żądania zmierzony w przeglądarce
+    labels: Optional[str] = None  # treść pliku etykiet .txt (None = brak etykiet)
+
+
+class FolderTestRequest(BaseModel):
+    entries: List[FolderTestEntry]
+    names_file: str = ""  # data.yaml albo obj.names z wybranego folderu
+    names_text: str = ""
+
+
 def _with_urls(d: dict) -> dict:
     out = dict(d)
     files = d.get("pliki") or {
@@ -230,23 +248,50 @@ def create_app(cfg: AppConfig, detector: Optional[Detector] = None, camera: Opti
 
         return _inspect(frozen_frame, part_id, "kamera")
 
+    def read_upload(file) -> tuple:
+        """Wgrany plik -> (obraz, bajty). Za duże zdjęcie odrzucone z nagłówka, ZANIM zostanie zdekodowane."""
+        limit = cfg.server.max_upload_mb * 1024 * 1024
+        raw = file.file.read(limit + 1)
+        if len(raw) > limit:
+            raise HTTPException(413, f"Plik większy niż {cfg.server.max_upload_mb} MB.")
+        size = image_size(raw)  # z nagłówka: za duże zdjęcie odrzucone BEZ dekodowania (RAM, czas)
+        if size is None:
+            raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF, WEBP).")
+        inspector.check_image_size(*size)
+        img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF, WEBP).")
+        return img, raw
+
     @app.post("/api/upload")
     def api_upload(file: UploadFile = File(...), part_id: Optional[str] = Form(None)):
-        def decoded_upload():
-            limit = cfg.server.max_upload_mb * 1024 * 1024
-            raw = file.file.read(limit + 1)
-            if len(raw) > limit:
-                raise HTTPException(413, f"Plik większy niż {cfg.server.max_upload_mb} MB.")
-            size = image_size(raw)  # z nagłówka: za duże zdjęcie odrzucone BEZ dekodowania (RAM, czas)
-            if size is None:
-                raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF, WEBP).")
-            inspector.check_image_size(*size)
-            img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-            if img is None:
-                raise HTTPException(400, "Nie udało się odczytać obrazu (obsługiwane: JPG, PNG, BMP, TIFF, WEBP).")
-            return img, raw
+        return _inspect(lambda: read_upload(file), part_id, "wgrane", file.filename or "")
 
-        return _inspect(decoded_upload, part_id, "wgrane", file.filename or "")
+    @app.post("/api/test/image")
+    def api_test_image(file: UploadFile = File(...)):
+        """Ocena testowa jednego zdjęcia z panelu Test folderu - NIE jest zapisywana."""
+        try:
+            img, _ = read_upload(file)
+            return inspector.trial_inspect(img)
+        except InvalidInspection as e:
+            raise HTTPException(400, str(e)) from e
+        except InspectionUnavailable as e:
+            raise HTTPException(503, str(e)) from e
+
+    @app.post("/api/test/score")
+    def api_test_score(req: FolderTestRequest):
+        if not req.entries:
+            raise HTTPException(400, "Brak ocenionych zdjęć.")
+        try:
+            results, metrics = score([Entry(e.name, e.result, e.czas_s, e.labels) for e in req.entries],
+                                     req.names_file, req.names_text)
+        except (ValueError, KeyError) as e:
+            raise HTTPException(400, f"Nie udało się porównać z etykietami: {e}") from e
+        return {
+            "wyniki": [asdict(r) for r in results],
+            "metryki": metrics.to_dict() if metrics else None,
+            "podsumowanie": summary(results, metrics),
+        }
 
     @app.get("/api/results")
     def api_results(limit: int = Query(20, ge=1, le=500)):

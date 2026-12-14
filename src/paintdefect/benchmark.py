@@ -5,7 +5,8 @@ wszystko: przesłanie, sprawdzenie, Ocenę kafelkową z Progiem z configu, Decyz
 Jeśli zdjęcia mają etykiety YOLO, wynik jest porównywany z prawdą według zasad projektu (Q24):
 wada z etykiety jest trafiona, gdy jakaś ramka aplikacji ma z nią IoU >= 0.3.
 
-Wysyłanie jest wstrzykiwane (``send``) - w testach zastępuje je klient testowy FastAPI.
+Wysyłanie jest wstrzykiwane (``send``) - w testach zastępuje je klient testowy FastAPI. Panel „Test folderu”
+w aplikacji webowej wysyła zdjęcia sam (przeglądarka), a trafność liczy ``score`` - tą samą funkcją ``run``.
 """
 
 from __future__ import annotations
@@ -17,11 +18,12 @@ from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
+import yaml
 
 from . import DEFECT_CLASS_NAME
 from .data.dataset import YoloDataset
 from .data.remap import ClassMapper, normalize_name
-from .data.yolo_io import LabelBox, list_images
+from .data.yolo_io import LabelBox, list_images, parse_label_line
 from .metrics import Metrics, compute_metrics, match_image
 
 # send(ścieżka zdjęcia) -> (odpowiedź aplikacji jako słownik, czas w sekundach)
@@ -68,6 +70,49 @@ def load_items(folder: Path, split: Optional[str] = None, limit: Optional[int] =
     if not items:
         raise FileNotFoundError(f"Brak zdjęć w {folder}" + (f" (podział {split})" if split else ""))
     return items[:limit] if limit else items
+
+
+def parse_names(filename: str, text: str) -> List[str]:
+    """Nazwy klas z ``data.yaml`` (lista albo słownik) albo z ``obj.names`` (CVAT, jedna nazwa w linii)."""
+    if filename.lower().endswith(".names"):
+        return [n.strip() for n in text.splitlines() if n.strip()]
+    names = (yaml.safe_load(text) or {}).get("names")
+    if isinstance(names, dict):
+        return [str(names[k]) for k in sorted(names, key=lambda k: int(k))]
+    if isinstance(names, list):
+        return [str(n) for n in names]
+    raise ValueError(f"{filename}: brak listy 'names'")
+
+
+def labels_from_text(text: str, names: Optional[List[str]]) -> List[LabelBox]:
+    """Etykiety YOLO z tekstu pliku .txt, przemapowane na Wadę jak w ``load_items`` (bez nazw klas: każda
+    ramka to Wada)."""
+    boxes = [b for b in (parse_label_line(line) for line in text.splitlines()) if b is not None]
+    if names is None:
+        return [LabelBox(0, b.cx, b.cy, b.w, b.h) for b in boxes]
+    mapper = mapper_for(names)
+    return mapper.remap(boxes, mapper.build_index_map(names), None, names)
+
+
+@dataclass
+class Entry:
+    """Zdjęcie ocenione przez przeglądarkę (panel Test folderu)."""
+
+    name: str
+    result: dict  # odpowiedź /api/test/image
+    czas_s: float
+    labels: Optional[str] = None  # treść pliku .txt; None = bez etykiet, "" = zdjęcie bez wad
+
+
+def score(entries: Sequence[Entry], names_file: str = "", names_text: str = "", iou_thr: float = 0.3
+          ) -> Tuple[List[ImageResult], Optional[Metrics]]:
+    """Trafność i czas dla wyników zebranych w przeglądarce - ta sama ``run`` co w skrypcie."""
+    names = parse_names(names_file, names_text) if names_text else None
+    items = [Item(Path(e.name), None if e.labels is None else labels_from_text(e.labels, names)) for e in entries]
+    if any(i.labels is None for i in items) and any(i.labels is not None for i in items):
+        items = [Item(i.image, i.labels if i.labels is not None else []) for i in items]  # brak .txt = negatyw
+    by_name = {e.name: e for e in entries}
+    return run(items, lambda p: (by_name[str(p)].result, by_name[str(p)].czas_s), iou_thr)
 
 
 def _pixels(labels: List[LabelBox], w: int, h: int) -> np.ndarray:

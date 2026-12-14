@@ -164,6 +164,193 @@ $("upload-form").addEventListener("submit", (ev) => {
   post("/api/upload", fd);
 });
 
+// ------------------------------------------------------------------------------------- Test folderu
+// Przeglądarka wysyła zdjęcia z wybranego folderu po kolei do /api/test/image (Ocena testowa, bez zapisu),
+// mierzy czas każdego żądania, a na końcu /api/test/score porównuje wyniki z etykietami YOLO.
+const IMG_RE = /\.(jpe?g|png|bmp|tiff?|webp)$/i;
+const SPLIT_ALIAS = { train: "train", valid: "valid", val: "valid", test: "test" };
+const ERR_TEXT = { pominieta_wada: "POMINIĘTA WADA", falszywy_alarm: "FAŁSZYWY ALARM",
+  niepelne_trafienie: "część wad bez ramki" };
+let testSet = null;
+let testStop = false;
+let testResults = null;
+
+const relPath = (f) => f.webkitRelativePath || f.name;
+
+function splitOf(path) {
+  const parts = path.split("/");
+  const i = parts.lastIndexOf("images");
+  return i > 0 ? (SPLIT_ALIAS[parts[i - 1].toLowerCase()] || "") : "";
+}
+
+function labelPathFor(path) {
+  // .../images/x.jpg -> .../labels/x.txt (Roboflow, Ultralytics); inaczej x.txt obok zdjęcia (CVAT YOLO 1.1)
+  const parts = path.split("/");
+  const i = parts.lastIndexOf("images");
+  if (i >= 0) parts[i] = "labels";
+  return parts.join("/").replace(/\.[^./]+$/, ".txt");
+}
+
+function scanTestFolder(files) {
+  const all = Array.from(files).filter((f) => !relPath(f).includes("__MACOSX"));
+  const byPath = new Map(all.map((f) => [relPath(f), f]));
+  const namesFile = all.filter((f) => /^(data\.ya?ml|dataset\.yaml|obj\.names)$/i.test(f.name))
+    .sort((a, b) => relPath(a).split("/").length - relPath(b).split("/").length)[0] || null;
+  const images = all.filter((f) => IMG_RE.test(f.name)).map((f) => {
+    const p = relPath(f);
+    return { path: p, file: f, split: splitOf(p), label: byPath.get(labelPathFor(p)) || null };
+  }).sort((a, b) => a.path.localeCompare(b.path));
+  return { images, namesFile, hasLabels: !!namesFile || images.some((im) => im.label) };
+}
+
+function selectedTestImages() {
+  const split = $("test-split").classList.contains("hidden") ? "" : $("test-split").value;
+  return testSet ? testSet.images.filter((im) => !split || im.split === split) : [];
+}
+
+function updateTestInfo() {
+  const imgs = selectedTestImages();
+  const withLabels = testSet && testSet.hasLabels;
+  $("test-info").textContent = imgs.length
+    ? imgs.length + " zdjęć " + (withLabels ? "z etykietami - zostanie policzony czas i trafność."
+      : "bez etykiet - zostanie zmierzony tylko czas reakcji.")
+    : "W wybranym folderze nie ma zdjęć (JPG, PNG, BMP, TIFF, WEBP).";
+  $("btn-test-start").disabled = !imgs.length;
+}
+
+$("test-dir").addEventListener("change", () => {
+  testSet = scanTestFolder($("test-dir").files);
+  const splits = [...new Set(testSet.images.map((im) => im.split).filter(Boolean))];
+  const sel = $("test-split");
+  sel.innerHTML = "";
+  if (splits.length) {
+    splits.concat([""]).forEach((s) => {
+      const o = document.createElement("option");
+      o.value = s;
+      o.textContent = s ? s + " (" + testSet.images.filter((im) => im.split === s).length + ")" : "wszystkie";
+      sel.appendChild(o);
+    });
+    sel.value = splits.includes("test") ? "test" : splits[0];
+  }
+  sel.classList.toggle("hidden", !splits.length);
+  $("test-split-label").classList.toggle("hidden", !splits.length);
+  updateTestInfo();
+});
+$("test-split").addEventListener("change", updateTestInfo);
+
+function testCell(tr, idx, text, cls) {
+  const td = tr.children[idx];
+  td.textContent = text;
+  if (cls) td.className = cls;
+}
+
+async function runFolderTest() {
+  const imgs = selectedTestImages();
+  if (!imgs.length) return;
+  testStop = false;
+  testResults = null;
+  ["btn-test-start", "test-dir", "test-split"].forEach((id) => { $(id).disabled = true; });
+  $("btn-test-stop").classList.remove("hidden");
+  $("btn-test-csv").classList.add("hidden");
+  $("test-summary").classList.add("hidden");
+  $("test-table").classList.remove("hidden");
+  const prog = $("test-progress");
+  prog.classList.remove("hidden");
+  prog.max = imgs.length;
+  prog.value = 0;
+  const tb = $("test-rows");
+  tb.innerHTML = "";
+  const entries = [];
+  const rows = [];
+  for (let i = 0; i < imgs.length && !testStop; i++) {
+    const im = imgs[i];
+    const tr = document.createElement("tr");
+    for (let k = 0; k < 8; k++) tr.appendChild(document.createElement("td"));
+    testCell(tr, 0, String(i + 1));
+    testCell(tr, 1, im.file.name);
+    tr.children[1].title = im.path;
+    testCell(tr, 7, "ocena…");
+    tb.appendChild(tr);
+    const fd = new FormData();
+    fd.append("file", im.file, im.file.name);
+    const t0 = performance.now();
+    let r = null;
+    let d = null;
+    try {
+      r = await fetch("/api/test/image", { method: "POST", body: fd });
+      d = await r.json();
+    } catch (e) {
+      testCell(tr, 7, "błąd połączenia", "err");
+      continue;
+    }
+    const secs = (performance.now() - t0) / 1000;
+    testCell(tr, 2, secs.toFixed(2));
+    if (!r.ok) {
+      testCell(tr, 7, "odrzucone: " + (d.detail || r.status), "err");
+    } else {
+      testCell(tr, 3, d.decyzja === "wada" ? "WADA" : "brak wady", d.decyzja);
+      testCell(tr, 4, String(d.liczba_wad));
+      testCell(tr, 7, testSet.hasLabels ? "" : "–");
+      entries.push({ name: im.path, result: d, czas_s: secs,
+        labels: testSet.hasLabels ? (im.label ? await im.label.text() : "") : null });
+      rows.push(tr);
+    }
+    prog.value = i + 1;
+    $("test-info").textContent = "Oceniono " + (i + 1) + " z " + imgs.length + (testStop ? " - zatrzymano." : "…");
+  }
+  await scoreFolderTest(entries, rows);
+  ["btn-test-start", "test-dir", "test-split"].forEach((id) => { $(id).disabled = false; });
+  $("btn-test-stop").classList.add("hidden");
+}
+
+async function scoreFolderTest(entries, rows) {
+  if (!entries.length) { $("test-info").textContent = "Żadne zdjęcie nie zostało ocenione."; return; }
+  const body = { entries, names_file: "", names_text: "" };
+  if (testSet.namesFile) {
+    body.names_file = testSet.namesFile.name;
+    body.names_text = await testSet.namesFile.text();
+  }
+  try {
+    const r = await fetch("/api/test/score", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) { setBanner(d.detail || "Błąd podsumowania testu.", true); return; }
+    testResults = d.wyniki.map((w, i) => Object.assign({ sciezka: entries[i].name }, w));
+    d.wyniki.forEach((w, i) => {
+      if (w.wady_w_etykiecie === null) return;
+      testCell(rows[i], 5, String(w.wady_w_etykiecie));
+      testCell(rows[i], 6, String(w.trafione));
+      testCell(rows[i], 7, ERR_TEXT[w.blad] || "OK",
+        w.blad === "niepelne_trafienie" ? "warn" : (w.blad ? "err" : "okc"));
+    });
+    $("test-summary").textContent = d.podsumowanie;
+    $("test-summary").classList.remove("hidden");
+    $("btn-test-csv").classList.remove("hidden");
+    $("test-info").textContent = "Test zakończony: " + entries.length + " zdjęć.";
+  } catch (e) {
+    setBanner("Błąd połączenia podczas podsumowania testu.", true);
+  }
+}
+
+function downloadTestCsv() {
+  if (!testResults || !testResults.length) return;
+  const cols = Object.keys(testResults[0]);
+  const esc = (v) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const csv = [cols.join(",")].concat(testResults.map((r) => cols.map((c) => esc(r[c])).join(","))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "test_folderu_" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+$("btn-test-start").addEventListener("click", runFolderTest);
+$("btn-test-stop").addEventListener("click", () => { testStop = true; });
+$("btn-test-csv").addEventListener("click", downloadTestCsv);
+
 refreshStatus();
 refreshHistory();
 setInterval(refreshStatus, 3000);

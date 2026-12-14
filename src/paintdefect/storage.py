@@ -33,6 +33,11 @@ CSV_FIELDS = [
 ]
 
 
+def decision_label(is_defect: bool) -> str:
+    """Decyzja w zapisie (JSON, CSV, API): ``"wada"`` albo ``"brak_wady"``."""
+    return "wada" if is_defect else "brak_wady"
+
+
 def sanitize_part_id(part_id: str, max_len: int = 64) -> str:
     """ID części do nazw plików: tylko litery, cyfry, '-', '_' i '.'."""
     s = re.sub(r"[^0-9A-Za-z._-]+", "_", (part_id or "").strip())
@@ -122,7 +127,7 @@ class ResultStore:
                 "tryb": rec.mode,
                 "zrodlo": rec.source,
                 "id_czesci": rec.part_id,
-                "decyzja": "wada" if rec.is_defect else "brak_wady",
+                "decyzja": decision_label(rec.is_defect),
                 "liczba_wad": len(rec.detections),
                 "maks_pewnosc": round(max_conf, 4),
                 "prog": rec.threshold,

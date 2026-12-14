@@ -66,6 +66,32 @@
       <tbody id="history"></tbody>
     </table>
   </section>
+
+  <section class="panel test-panel">
+    <div class="panel-head">
+      <h2>Test folderu</h2>
+      <span class="hint">Czas reakcji i jak często model się myli. Zdjęcia testowe NIE są zapisywane w historii ocen.</span>
+    </div>
+    <div class="test-controls">
+      <label for="test-dir">Folder</label>
+      <input id="test-dir" type="file" webkitdirectory directory multiple>
+      <label for="test-split" id="test-split-label" class="hidden">Podział</label>
+      <select id="test-split" class="hidden"></select>
+      <button id="btn-test-start" type="button" class="primary" disabled>Start testu</button>
+      <button id="btn-test-stop" type="button" class="hidden">Zatrzymaj</button>
+      <button id="btn-test-csv" type="button" class="hidden">Pobierz CSV</button>
+    </div>
+    <div id="test-info" class="result-meta">Wybierz folder ze zdjęciami. Jeśli ma etykiety YOLO
+      (<code>labels/*.txt</code> i <code>data.yaml</code>, np. eksport Roboflow albo CVAT), aplikacja policzy też
+      pominięte wady i fałszywe alarmy.</div>
+    <progress id="test-progress" class="hidden" value="0" max="1"></progress>
+    <pre id="test-summary" class="test-summary hidden"></pre>
+    <table class="history test-table hidden" id="test-table">
+      <thead><tr><th>#</th><th>Zdjęcie</th><th>Czas [s]</th><th>Decyzja</th><th>Ramki</th><th>Wady (etykieta)</th>
+        <th>Trafione</th><th>Wynik</th></tr></thead>
+      <tbody id="test-rows"></tbody>
+    </table>
+  </section>
 </main>
 <script src="/static/app.js"></script>
 </body>

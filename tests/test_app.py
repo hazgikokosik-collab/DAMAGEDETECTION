@@ -189,3 +189,41 @@ def test_too_large_upload_rejected_from_header_without_decoding(tmp_path, monkey
         assert c.get("/api/results").json() == []
         r = c.post("/api/upload", data={"part_id": "P2"}, files={"file": ("ok.png", small, "image/png")})
         assert r.status_code == 200 and decoded == [1]
+
+
+def test_folder_test_endpoints_do_not_save(tmp_path):
+    import cv2
+
+    cfg = make_cfg(tmp_path, source="none")
+    cfg.tiling.max_tiles = 2
+    app = create_app(cfg, detector=make_detector(cfg))
+    img = np.zeros((300, 400, 3), np.uint8)
+    img[50:80, 100:200] = 255
+    png = cv2.imencode(".png", img)[1].tobytes()
+    with TestClient(app) as c:
+        r = c.post("/api/test/image", files={"file": ("a.png", png, "image/png")})  # bez ID części
+        assert r.status_code == 200
+        d = r.json()
+        assert d["decyzja"] == "wada" and d["liczba_wad"] == 1 and d["obraz"] == {"szerokosc": 400, "wysokosc": 300}
+        big = cv2.imencode(".png", np.zeros((3000, 3000, 3), np.uint8))[1].tobytes()
+        r = c.post("/api/test/image", files={"file": ("duze.png", big, "image/png")})
+        assert r.status_code == 400 and "za duże" in r.json()["detail"]
+        assert c.post("/api/test/image", files={"file": ("x.txt", b"nie", "text/plain")}).status_code == 400
+        assert c.get("/api/results").json() == []  # test nie trafia do historii ocen
+        body = {
+            "names_file": "data.yaml", "names_text": "names: ['dirt', 'runs', 'scratch', 'water marks']\n",
+            "entries": [
+                {"name": "test/images/a.png", "result": d, "czas_s": 0.2,
+                 "labels": "2 0.375 0.216667 0.25 0.1\n"},  # scratch dokładnie tam, gdzie wykrycie
+                {"name": "test/images/b.png", "result": dict(d, decyzja="brak_wady", liczba_wad=0, wykrycia=[]),
+                 "czas_s": 0.3, "labels": "1 0.5 0.5 0.2 0.2\n"},  # runs pominięty
+                {"name": "test/images/c.png", "result": d, "czas_s": 0.25, "labels": "0 0.3 0.2 0.25 0.1\n"},
+            ],
+        }
+        r = c.post("/api/test/score", json=body)
+        assert r.status_code == 200, r.text
+        s = r.json()
+    assert [w["blad"] for w in s["wyniki"]] == ["", "pominieta_wada", "falszywy_alarm"]  # dirt = nie wada
+    assert s["metryki"]["recall"] == 0.5 and s["metryki"]["fp_boxes"] == 1
+    assert "1 z 2" in s["podsumowanie"]
+    assert not (tmp_path / "results" / "log.csv").exists()

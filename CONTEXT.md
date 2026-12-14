@@ -12,5 +12,6 @@ Pojęcia używane w kodzie, dokumentacji i rozmowach o architekturze. Nazwy modu
 | **Próg** | Stały, niski próg pewności z `configs/app.yaml`, ustalany przeglądem progów (recall wad ≥ 95 %). Operator go nie zmienia. | `model.conf_threshold` |
 | **Kafelek** | Fragment obrazu w pełnej rozdzielczości (domyślnie 1280 px, 20 % zakładki) - ta sama siatka przy Ocenie i w kafelkowanym zbiorze treningowym. | `inference/tiling.py`, `data/tiles.py` |
 | **Szew** | Wewnętrzna krawędź Kafelka. Ramki ucięte na szwie są łączone, żeby jedna długa rysa dała jedną ramkę. | `cut_sides`, `merge_detections` |
+| **Test folderu** | Ocena testowa wielu zdjęć z wybranego folderu: ta sama detekcja, Próg i Decyzja co Ocena, ale bez ID części i bez zapisu. Mierzy czas reakcji i - gdy są etykiety - jak często model się myli. | `Inspector.trial_inspect`, `benchmark.score`, panel w UI |
 | **Trafienie** | Wada z GT jest trafiona, gdy jakaś przewidziana ramka ma z nią IoU ≥ 0,3. Podstawa **recall wad**. | `metrics.match_image` |
 | **Zbiór** | Dane w układzie YOLO (`train|valid|test/images|labels` + `data.yaml`) po przemapowaniu na klasę Wada. | `data/dataset.py` (`YoloDataset`, `DatasetWriter`) |
