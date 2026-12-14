@@ -139,3 +139,6 @@ tu nie ma, nie wpływały na kod (ich treść nie trafiła do podsumowania przek
     (`benchmark.run`). Ocena testowa (`Inspector.trial_inspect`) to ta sama ścieżka co Ocena (limit rozmiaru
     z nagłówka, detekcja kafelkowa, Próg, `decide`), ale bez ID części i **bez zapisu** - decyzja zespołu,
     żeby testy nie mieszały się z ocenami operatora. Wynik do pobrania jako CSV.
+    Podgląd zdjęć z testu: rysowany w przeglądarce z wybranego pliku i odpowiedzi aplikacji (nic nie jest
+    zapisywane na Jetsonie); `metrics.match_masks` mówi, która wada z etykiety jest trafiona i które wykrycie
+    jest fałszywe - ta sama reguła IoU >= 0,3 co w metrykach.

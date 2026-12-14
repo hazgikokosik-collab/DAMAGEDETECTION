@@ -60,8 +60,13 @@ def test_folder_benchmark_against_running_app(tmp_path):
     assert len(saved) == 4 and saved[0]["id_czesci"].startswith("TEST-")
     text = summary(results, m)
     assert "1 z 2" in text and "b_wada_pominieta" in text and "c_brud_alarm" in text
+    # dane do podglądu: która wada z etykiety trafiona, które wykrycie fałszywe
+    assert [g["trafiona"] for g in results[0].etykiety] == [True] and results[0].wykrycia_trafne == [True]
+    assert [g["trafiona"] for g in results[1].etykiety] == [False]
+    assert results[2].etykiety == [] and results[2].wykrycia_trafne == [False]
     save_csv(results, tmp_path / "wynik.csv")
-    assert len((tmp_path / "wynik.csv").read_text(encoding="utf-8").splitlines()) == 5
+    lines = (tmp_path / "wynik.csv").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 5 and "etykiety" not in lines[0] and "wykrycia_trafne" not in lines[0]
 
 
 def test_plain_folder_gives_time_only(tmp_path):

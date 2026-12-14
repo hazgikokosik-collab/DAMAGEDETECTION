@@ -108,7 +108,10 @@ wgrywanie zdjęć) albo `--source usb --usb-index 0`.
 **W aplikacji webowej:** panel „Test folderu” na dole strony. Wybierz folder (np. wypakowany
 `datasets/dane_v1_bez_scalania` - zbiór z podziałami: wybierz `test`), kliknij „Start testu”. Na żywo widać czas
 i Decyzję dla każdego zdjęcia, na końcu podsumowanie (czas reakcji, pominięte wady, fałszywe alarmy, recall wad)
-i przycisk „Pobierz CSV”. Zdjęcia testowe NIE są zapisywane w historii ocen. Etykiety (`labels/*.txt` +
+i przycisk „Pobierz CSV”. Kliknięcie wiersza otwiera **podgląd zdjęcia z ramkami**: ramki modelu (czerwone =
+trafiają wadę, fioletowe = fałszywe) i wady z etykiety (zielone = znalezione, żółte = POMINIĘTE); strzałki ←/→
+przechodzą między zdjęciami, „Zapisz obraz” pobiera zdjęcie z ramkami. Zdjęcia testowe NIE są zapisywane
+w historii ocen - podgląd działa do odświeżenia strony. Etykiety (`labels/*.txt` +
 `data.yaml` albo `obj.names`) są opcjonalne - bez nich test mierzy tylko czas.
 
 **Z terminala** (to samo, ale każde zdjęcie zapisywane jak zwykła Ocena z ID `TEST-...`):

@@ -88,11 +88,34 @@
     <pre id="test-summary" class="test-summary hidden"></pre>
     <table class="history test-table hidden" id="test-table">
       <thead><tr><th>#</th><th>Zdjęcie</th><th>Czas [s]</th><th>Decyzja</th><th>Ramki</th><th>Wady (etykieta)</th>
-        <th>Trafione</th><th>Wynik</th></tr></thead>
+        <th>Trafione</th><th>Wynik</th><th></th></tr></thead>
       <tbody id="test-rows"></tbody>
     </table>
   </section>
 </main>
+
+<div id="viewer" class="viewer hidden" role="dialog" aria-modal="true" aria-labelledby="viewer-title">
+  <div class="viewer-box">
+    <div class="viewer-head">
+      <div><b id="viewer-title"></b> <span id="viewer-meta" class="hint"></span></div>
+      <div class="viewer-btns">
+        <label><input type="checkbox" id="viewer-show-pred" checked> ramki modelu</label>
+        <label><input type="checkbox" id="viewer-show-gt" checked> wady z etykiety</label>
+        <button type="button" id="viewer-prev" title="Poprzednie (←)">←</button>
+        <button type="button" id="viewer-next" title="Następne (→)">→</button>
+        <button type="button" id="viewer-save">Zapisz obraz</button>
+        <button type="button" id="viewer-close" title="Zamknij (Esc)">Zamknij</button>
+      </div>
+    </div>
+    <div class="viewer-canvas-wrap"><canvas id="viewer-canvas"></canvas></div>
+    <div class="legend">
+      <span><i class="lg pred-ok"></i>ramka modelu trafiająca wadę</span>
+      <span><i class="lg pred-fp"></i>ramka modelu bez wady (fałszywa)</span>
+      <span><i class="lg gt-hit"></i>wada z etykiety - znaleziona</span>
+      <span><i class="lg gt-miss"></i>wada z etykiety - POMINIĘTA</span>
+    </div>
+  </div>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

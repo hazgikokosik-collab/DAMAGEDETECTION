@@ -76,4 +76,22 @@ progress { width: 100%; height: 14px; margin: 6px 0; accent-color: var(--accent)
 .test-table td.warn { color: var(--amber); font-weight: 700; }
 .test-table td.okc { color: var(--green); }
 code { color: var(--text); }
+.test-table tbody tr { cursor: pointer; }
+.test-table tbody tr:hover { background: #262c33; }
+.viewer { position: fixed; inset: 0; background: rgba(0, 0, 0, .82); z-index: 10; display: flex;
+  align-items: center; justify-content: center; padding: 16px; }
+.viewer-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  max-width: 100%; max-height: 100%; display: flex; flex-direction: column; gap: 8px; }
+.viewer-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.viewer-btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.viewer-btns label { color: var(--muted); font-size: 14px; }
+.viewer-btns button { font-size: 15px; padding: 6px 12px; }
+.viewer-canvas-wrap { overflow: auto; min-height: 0; }
+#viewer-canvas { display: block; max-width: calc(100vw - 60px); max-height: calc(100vh - 150px); margin: 0 auto; }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+.lg { display: inline-block; width: 22px; height: 0; vertical-align: middle; margin-right: 6px; border-top: 3px solid; }
+.lg.pred-ok { border-color: #ff3b30; }
+.lg.pred-fp { border-color: #d24bff; }
+.lg.gt-hit { border-color: #34c759; border-top-style: dashed; }
+.lg.gt-miss { border-color: #ffcc00; border-top-style: dashed; border-top-width: 4px; }
 @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }

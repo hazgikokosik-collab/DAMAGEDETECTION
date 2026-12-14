@@ -174,6 +174,7 @@ const ERR_TEXT = { pominieta_wada: "POMINIĘTA WADA", falszywy_alarm: "FAŁSZYWY
 let testSet = null;
 let testStop = false;
 let testResults = null;
+let testItems = [];  // ocenione zdjęcia: {file, path, result, wynik, error} - do podglądu
 
 const relPath = (f) => f.webkitRelativePath || f.name;
 
@@ -262,10 +263,16 @@ async function runFolderTest() {
   tb.innerHTML = "";
   const entries = [];
   const rows = [];
+  const entryItems = [];
+  testItems = [];
   for (let i = 0; i < imgs.length && !testStop; i++) {
     const im = imgs[i];
+    const item = { file: im.file, path: im.path, result: null, wynik: null, error: null };
+    const idx = testItems.push(item) - 1;
     const tr = document.createElement("tr");
-    for (let k = 0; k < 8; k++) tr.appendChild(document.createElement("td"));
+    for (let k = 0; k < 9; k++) tr.appendChild(document.createElement("td"));
+    tr.addEventListener("click", () => openViewer(idx));
+    tr.children[8].innerHTML = "<a>podgląd</a>";
     testCell(tr, 0, String(i + 1));
     testCell(tr, 1, im.file.name);
     tr.children[1].title = im.path;
@@ -281,29 +288,33 @@ async function runFolderTest() {
       d = await r.json();
     } catch (e) {
       testCell(tr, 7, "błąd połączenia", "err");
+      item.error = "błąd połączenia";
       continue;
     }
     const secs = (performance.now() - t0) / 1000;
     testCell(tr, 2, secs.toFixed(2));
     if (!r.ok) {
-      testCell(tr, 7, "odrzucone: " + (d.detail || r.status), "err");
+      item.error = "odrzucone: " + (d.detail || r.status);
+      testCell(tr, 7, item.error, "err");
     } else {
+      item.result = d;
       testCell(tr, 3, d.decyzja === "wada" ? "WADA" : "brak wady", d.decyzja);
       testCell(tr, 4, String(d.liczba_wad));
       testCell(tr, 7, testSet.hasLabels ? "" : "–");
       entries.push({ name: im.path, result: d, czas_s: secs,
         labels: testSet.hasLabels ? (im.label ? await im.label.text() : "") : null });
       rows.push(tr);
+      entryItems.push(item);
     }
     prog.value = i + 1;
     $("test-info").textContent = "Oceniono " + (i + 1) + " z " + imgs.length + (testStop ? " - zatrzymano." : "…");
   }
-  await scoreFolderTest(entries, rows);
+  await scoreFolderTest(entries, rows, entryItems);
   ["btn-test-start", "test-dir", "test-split"].forEach((id) => { $(id).disabled = false; });
   $("btn-test-stop").classList.add("hidden");
 }
 
-async function scoreFolderTest(entries, rows) {
+async function scoreFolderTest(entries, rows, entryItems) {
   if (!entries.length) { $("test-info").textContent = "Żadne zdjęcie nie zostało ocenione."; return; }
   const body = { entries, names_file: "", names_text: "" };
   if (testSet.namesFile) {
@@ -315,8 +326,14 @@ async function scoreFolderTest(entries, rows) {
       body: JSON.stringify(body) });
     const d = await r.json();
     if (!r.ok) { setBanner(d.detail || "Błąd podsumowania testu.", true); return; }
-    testResults = d.wyniki.map((w, i) => Object.assign({ sciezka: entries[i].name }, w));
+    testResults = d.wyniki.map((w, i) => {
+      const row = Object.assign({ sciezka: entries[i].name }, w);
+      delete row.etykiety;  // ramki do podglądu - nie do CSV
+      delete row.wykrycia_trafne;
+      return row;
+    });
     d.wyniki.forEach((w, i) => {
+      entryItems[i].wynik = w;
       if (w.wady_w_etykiecie === null) return;
       testCell(rows[i], 5, String(w.wady_w_etykiecie));
       testCell(rows[i], 6, String(w.trafione));
@@ -346,6 +363,131 @@ function downloadTestCsv() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+
+// ------------------------------------------------------------------- podgląd zdjęcia z Testu folderu
+// Zdjęcie rysowane w przeglądarce z wybranego pliku + ramki z odpowiedzi aplikacji (nic nie jest zapisywane).
+let viewerIdx = -1;
+let viewerBitmap = null;
+
+async function openViewer(i) {
+  if (i < 0 || i >= testItems.length) return;
+  viewerIdx = i;
+  const it = testItems[i];
+  $("viewer").classList.remove("hidden");
+  $("viewer-title").textContent = (i + 1) + "/" + testItems.length + "  " + it.file.name;
+  const w = it.wynik;
+  const parts = [];
+  if (it.result) {
+    parts.push(it.result.decyzja === "wada" ? "WADA" : "brak wady");
+    parts.push("ramki: " + it.result.liczba_wad);
+  }
+  if (w && w.wady_w_etykiecie !== null) {
+    parts.push("wady w etykiecie: " + w.wady_w_etykiecie + ", trafione: " + w.trafione);
+    parts.push(ERR_TEXT[w.blad] || "OK");
+  }
+  if (it.error) parts.push(it.error);
+  $("viewer-meta").textContent = parts.join(" | ");
+  $("viewer-prev").disabled = i === 0;
+  $("viewer-next").disabled = i === testItems.length - 1;
+  if (viewerBitmap) viewerBitmap.close();
+  viewerBitmap = null;
+  try {
+    viewerBitmap = await createImageBitmap(it.file, { imageOrientation: "from-image" });
+  } catch (e) { viewerBitmap = null; }
+  if (viewerIdx === i) drawViewer();
+}
+
+function drawViewer() {
+  if (viewerIdx < 0) return;
+  const it = testItems[viewerIdx];
+  const c = $("viewer-canvas");
+  const ctx = c.getContext("2d");
+  if (!viewerBitmap) {
+    c.width = 640; c.height = 80;
+    ctx.fillStyle = "#98a2ad"; ctx.font = "18px sans-serif";
+    ctx.fillText("Przeglądarka nie potrafi wyświetlić tego pliku.", 20, 45);
+    return;
+  }
+  c.width = viewerBitmap.width;
+  c.height = viewerBitmap.height;
+  ctx.drawImage(viewerBitmap, 0, 0);
+  const r = it.result;
+  if (!r) return;
+  const sx = c.width / r.obraz.szerokosc;
+  const sy = c.height / r.obraz.wysokosc;
+  const lw = Math.max(2, Math.round(Math.max(c.width, c.height) / 450));
+  ctx.font = "bold " + (lw * 7) + "px sans-serif";
+  ctx.textBaseline = "bottom";
+  // napisy: ramki modelu nad ramką, wady z etykiety pod ramką - żeby się nie zasłaniały
+  const box = (b, color, dashed, text, below) => {
+    const x = b.x1 * sx, y = b.y1 * sy, w = (b.x2 - b.x1) * sx, h = (b.y2 - b.y1) * sy;
+    ctx.setLineDash(dashed ? [lw * 4, lw * 3] : []);
+    ctx.lineWidth = dashed && color === "#ffcc00" ? lw * 1.6 : lw;
+    ctx.strokeStyle = color;
+    ctx.strokeRect(x, y, w, h);
+    if (text) {
+      ctx.setLineDash([]);
+      const tw = ctx.measureText(text).width + lw * 2;
+      const fitsAbove = y > lw * 9;
+      const fitsBelow = y + h + lw * 9 <= c.height;
+      const ty = below ? (fitsBelow ? y + h + lw * 8 : y + h) : (fitsAbove ? y : y + h + lw * 9);
+      ctx.fillStyle = color;
+      ctx.fillRect(x, ty - lw * 8, tw, lw * 8);
+      ctx.fillStyle = "#000";
+      ctx.fillText(text, x + lw, ty - lw * 0.5);
+    }
+  };
+  const w = it.wynik;
+  if ($("viewer-show-gt").checked && w && w.etykiety) {
+    w.etykiety.forEach((g) => box(g, g.trafiona ? "#34c759" : "#ffcc00", true, g.trafiona ? "" : "POMINIĘTA", true));
+  }
+  if ($("viewer-show-pred").checked) {
+    r.wykrycia.forEach((d, k) => {
+      const ok = !w || !w.wykrycia_trafne || w.wykrycia_trafne[k];
+      box(d, ok ? "#ff3b30" : "#d24bff", false, Number(d.conf).toFixed(2));
+    });
+  }
+  // decyzja w rogu - jak na obrazie z ramkami w Ocenie
+  const label = r.decyzja === "wada" ? "WADA" : "BRAK WADY";
+  ctx.setLineDash([]);
+  ctx.font = "bold " + (lw * 10) + "px sans-serif";
+  const tw = ctx.measureText(label).width + lw * 6;
+  ctx.fillStyle = r.decyzja === "wada" ? "#e5484d" : "#3fa65a";
+  ctx.fillRect(0, 0, tw, lw * 14);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(label, lw * 3, lw * 12);
+}
+
+function closeViewer() {
+  $("viewer").classList.add("hidden");
+  viewerIdx = -1;
+}
+
+function saveViewerImage() {
+  if (viewerIdx < 0) return;
+  const name = testItems[viewerIdx].file.name.replace(/\.[^.]+$/, "") + "_ramki.jpg";
+  $("viewer-canvas").toBlob((blob) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, "image/jpeg", 0.92);
+}
+
+$("viewer-prev").addEventListener("click", () => openViewer(viewerIdx - 1));
+$("viewer-next").addEventListener("click", () => openViewer(viewerIdx + 1));
+$("viewer-close").addEventListener("click", closeViewer);
+$("viewer-save").addEventListener("click", saveViewerImage);
+$("viewer-show-pred").addEventListener("change", drawViewer);
+$("viewer-show-gt").addEventListener("change", drawViewer);
+$("viewer").addEventListener("click", (ev) => { if (ev.target === $("viewer")) closeViewer(); });
+document.addEventListener("keydown", (ev) => {
+  if (viewerIdx < 0) return;
+  if (ev.key === "Escape") closeViewer();
+  else if (ev.key === "ArrowLeft") openViewer(viewerIdx - 1);
+  else if (ev.key === "ArrowRight") openViewer(viewerIdx + 1);
+});
 
 $("btn-test-start").addEventListener("click", runFolderTest);
 $("btn-test-stop").addEventListener("click", () => { testStop = true; });

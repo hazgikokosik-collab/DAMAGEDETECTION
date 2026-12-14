@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import csv
 import statistics
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
@@ -24,7 +24,7 @@ from . import DEFECT_CLASS_NAME
 from .data.dataset import YoloDataset
 from .data.remap import ClassMapper, normalize_name
 from .data.yolo_io import LabelBox, list_images, parse_label_line
-from .metrics import Metrics, compute_metrics, match_image
+from .metrics import Metrics, compute_metrics, match_masks
 
 # send(ścieżka zdjęcia) -> (odpowiedź aplikacji jako słownik, czas w sekundach)
 Sender = Callable[[Path], Tuple[dict, float]]
@@ -47,6 +47,12 @@ class ImageResult:
     trafione: Optional[int] = None
     falszywe_ramki: Optional[int] = None
     blad: str = ""  # "pominieta_wada" | "falszywy_alarm" | "niepelne_trafienie" | ""
+    # do podglądu (nie do CSV): wady z etykiety w pikselach + czy trafione; czy każde wykrycie trafia wadę
+    etykiety: Optional[List[dict]] = field(default=None, metadata={"csv": False})
+    wykrycia_trafne: Optional[List[bool]] = field(default=None, metadata={"csv": False})
+
+
+CSV_FIELDS = [f.name for f in fields(ImageResult) if f.metadata.get("csv", True)]
 
 
 def mapper_for(names: Sequence[str]) -> ClassMapper:
@@ -133,13 +139,16 @@ def run(items: Sequence[Item], send: Sender, iou_thr: float = 0.3,
         if it.labels is not None:
             # wymiary z odpowiedzi = obraz dokładnie taki, jaki oceniła aplikacja (z obrotem EXIF)
             gt = _pixels(it.labels, res["obraz"]["szerokosc"], res["obraz"]["wysokosc"])
-            m = match_image(gt, boxes, iou_thr)
-            r.wady_w_etykiecie, r.trafione, r.falszywe_ramki = m.n_gt, m.gt_hit, m.fp
-            if m.n_gt and res["decyzja"] != "wada":
+            hit, ok = match_masks(gt, boxes, iou_thr)
+            r.wady_w_etykiecie, r.trafione, r.falszywe_ramki = len(hit), int(hit.sum()), int((~ok).sum())
+            r.etykiety = [{"x1": b[0], "y1": b[1], "x2": b[2], "y2": b[3], "trafiona": bool(h)}
+                          for b, h in zip(gt.tolist(), hit)]
+            r.wykrycia_trafne = [bool(v) for v in ok]
+            if len(hit) and res["decyzja"] != "wada":
                 r.blad = "pominieta_wada"
-            elif not m.n_gt and res["decyzja"] == "wada":
+            elif not len(hit) and res["decyzja"] == "wada":
                 r.blad = "falszywy_alarm"
-            elif m.gt_hit < m.n_gt:
+            elif hit.sum() < len(hit):
                 r.blad = "niepelne_trafienie"
             gts.append(gt)
             preds.append(boxes)
@@ -197,7 +206,7 @@ def summary(results: Sequence[ImageResult], metrics: Optional[Metrics]) -> str:
 def save_csv(results: Sequence[ImageResult], out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(asdict(results[0])))
+        w = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
         w.writeheader()
         for r in results:
             w.writerow(asdict(r))

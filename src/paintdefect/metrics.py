@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
+
+import numpy as np
 
 from .boxes import as_boxes, iou_matrix
 
@@ -25,16 +27,21 @@ class ImageMatch:
     fp: int
 
 
-def match_image(gt_boxes, pred_boxes, iou_thr: float = 0.3) -> ImageMatch:
-    """Dopasowanie na jednym obrazie (bez wymuszania 1:1 - jedna długa ramka może trafić kilka GT)."""
+def match_masks(gt_boxes, pred_boxes, iou_thr: float = 0.3) -> Tuple[np.ndarray, np.ndarray]:
+    """(która wada GT jest trafiona, która przewidziana ramka trafia jakąś wadę) - IoU >= ``iou_thr``,
+    bez wymuszania 1:1 (jedna długa ramka może trafić kilka GT)."""
     gt = as_boxes(gt_boxes)
     pr = as_boxes(pred_boxes)
-    if len(gt) == 0:
-        return ImageMatch(0, 0, len(pr), len(pr))
-    if len(pr) == 0:
-        return ImageMatch(len(gt), 0, 0, 0)
+    if len(gt) == 0 or len(pr) == 0:
+        return np.zeros(len(gt), bool), np.zeros(len(pr), bool)
     m = iou_matrix(gt, pr) >= iou_thr
-    return ImageMatch(len(gt), int(m.any(axis=1).sum()), len(pr), int((~m.any(axis=0)).sum()))
+    return m.any(axis=1), m.any(axis=0)
+
+
+def match_image(gt_boxes, pred_boxes, iou_thr: float = 0.3) -> ImageMatch:
+    """Dopasowanie na jednym obrazie: liczba wad, trafionych wad, ramek i fałszywych ramek."""
+    hit, ok = match_masks(gt_boxes, pred_boxes, iou_thr)
+    return ImageMatch(len(hit), int(hit.sum()), len(ok), int((~ok).sum()))
 
 
 def wilson_lower(k: int, n: int, z: float = 1.96) -> float:
